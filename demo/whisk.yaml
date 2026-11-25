@@ -1,0 +1,42 @@
+# The live demo's manifest. npm run deploy:demo deploys the app with this file in place of
+# whisk.yaml. Every route is public, every public write is challenged, DEMO=1 turns on the guest
+# sign-in, and demo-reset puts the sample data back every night.
+whisk: 1
+name: sign
+
+routes:
+  # Every page is public; the guest sign-in in src/demo.ts decides who sees the staff pages.
+  public: ["/", "/new", "/c/**", "/templates", "/templates/**", "/settings", "/settings/**", "/s/**", "/verify", "/verify/**", "/pdf/**", "/api/**", "/demo/**", "/assets/**", "/health"]
+  challenge: ["/demo/start", "/new", "/c/**", "/templates/**", "/settings", "/settings/**", "/s/*/sign", "/s/*/decline"]
+
+health:
+  path: /health
+  timeout: 60
+
+database: app
+migrate: "node dist/migrate.js"
+storage: true
+email: true
+
+functions:
+  - name: send-email
+    event: email.send
+    graph: workflows/send-email.graph.yaml
+  - name: deliver-webhook
+    event: webhook.deliver
+    graph: workflows/deliver-webhook.graph.yaml
+  - name: finish-contract
+    event: contract.finish
+    graph: workflows/finish-contract.graph.yaml
+  - name: reminders
+    cron: "0 9 * * *"
+    tz: America/New_York
+    graph: workflows/reminders.graph.yaml
+  - name: demo-reset
+    cron: "0 3 * * *"
+    tz: America/New_York
+    graph: workflows/demo-reset.graph.yaml
+
+env:
+  LOG_LEVEL: info
+  DEMO: "1"
