@@ -1,0 +1,94 @@
+// Outgoing webhook calls to addresses people type in. Every address is checked when it is
+// dialled, not only when it is saved: a name that resolves to a private, loopback, link-local
+// or cloud metadata address is refused, and the connection goes to the address that was
+// checked, so a name cannot answer differently between the check and the call. Redirects are
+// never followed.
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { BlockList, isIP } from "node:net";
+
+const ranges: readonly (readonly [string, number, "ipv4" | "ipv6"])[] = [
+  ["0.0.0.0", 8, "ipv4"],
+  ["10.0.0.0", 8, "ipv4"],
+  ["100.64.0.0", 10, "ipv4"],
+  ["127.0.0.0", 8, "ipv4"],
+  ["169.254.0.0", 16, "ipv4"],
+  ["172.16.0.0", 12, "ipv4"],
+  ["192.0.0.0", 24, "ipv4"],
+  ["192.0.2.0", 24, "ipv4"],
+  ["192.168.0.0", 16, "ipv4"],
+  ["198.18.0.0", 15, "ipv4"],
+  ["198.51.100.0", 24, "ipv4"],
+  ["203.0.113.0", 24, "ipv4"],
+  ["224.0.0.0", 4, "ipv4"],
+  ["240.0.0.0", 4, "ipv4"],
+  ["::", 128, "ipv6"],
+  ["::1", 128, "ipv6"],
+  // IPv4-mapped addresses (::ffff:10.0.0.1) are checked against the IPv4 ranges by BlockList.
+  ["64:ff9b::", 96, "ipv6"],
+  ["100::", 64, "ipv6"],
+  ["2001:db8::", 32, "ipv6"],
+  ["2002::", 16, "ipv6"],
+  ["fc00::", 7, "ipv6"],
+  ["fe80::", 10, "ipv6"],
+  ["ff00::", 8, "ipv6"],
+];
+
+const blocked = ranges.reduce((list, [net, prefix, type]) => (list.addSubnet(net, prefix, type), list), new BlockList());
+
+// isPrivateAddress says whether an IP address is one a webhook must never reach. Anything that
+// is not an IP address counts as private, so a mistake refuses rather than allows.
+export const isPrivateAddress = (ip: string): boolean => {
+  const bare = ip.replace(/^\[|\]$/g, "");
+  const v = isIP(bare);
+  return v === 0 || blocked.check(bare, v === 6 ? "ipv6" : "ipv4");
+};
+
+const refused = (host: string) => Object.assign(new Error(`${host} is a private or internal address, so the app does not call it.`), { code: "ADDRESS_REFUSED" });
+
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+// guardedLookup resolves a name and refuses it when any address it gives is private.
+const guardedLookup = (hostname: string, options: { all?: boolean }, cb: LookupCallback) =>
+  dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return cb(err, []);
+    const list = addresses as LookupAddress[];
+    if (list.length === 0 || list.some((a) => isPrivateAddress(a.address))) return cb(refused(hostname), []);
+    return options.all ? cb(null, list) : cb(null, list[0].address, list[0].family);
+  });
+
+export type PostResult = { status: number; ok: boolean };
+
+// postJson sends one POST and answers the status. It throws when the address is refused, the
+// connection fails, or no answer comes within timeoutMs (an error named TimeoutError).
+// allowLocal is for a laptop run only: it lets http://localhost through unchecked.
+export const postJson = (raw: string, headers: Record<string, string>, body: string, timeoutMs: number, allowLocal = false): Promise<PostResult> =>
+  new Promise((resolve, reject) => {
+    const url = new URL(raw);
+    const local = allowLocal && url.protocol === "http:" && url.hostname === "localhost";
+    if (url.protocol !== "https:" && !local) return reject(new Error("Only https addresses are called."));
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (!local && isIP(host) !== 0 && isPrivateAddress(host)) return reject(refused(host));
+    const send = local ? httpRequest : httpsRequest;
+    const req = send(
+      url,
+      {
+        method: "POST",
+        headers: { ...headers, "content-length": Buffer.byteLength(body).toString() },
+        ...(local ? {} : { lookup: guardedLookup }),
+      },
+      (res: IncomingMessage) => {
+        res.resume();
+        clearTimeout(timer);
+        const status = res.statusCode ?? 0;
+        resolve({ status, ok: status >= 200 && status < 300 });
+      },
+    );
+    const timer = setTimeout(() => req.destroy(Object.assign(new Error("No answer in time."), { name: "TimeoutError" })), timeoutMs);
+    req.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    req.end(body);
+  });

@@ -5,6 +5,9 @@ whisk: 1
 name: sign
 
 routes:
+  # Pages are never shown inside another site's frame, files keep their declared type, and other
+  # sites only see this app's origin as the referrer.
+  headers: { X-Frame-Options: DENY, X-Content-Type-Options: nosniff, Referrer-Policy: strict-origin-when-cross-origin }
   # Every page is public; the guest sign-in in src/demo.ts decides who sees the staff pages.
   public: ["/", "/new", "/c/**", "/templates", "/templates/**", "/settings", "/settings/**", "/s/**", "/verify", "/verify/**", "/pdf/**", "/api/**", "/demo/**", "/assets/**", "/health"]
   challenge: ["/demo/start", "/new", "/c/**", "/templates/**", "/settings", "/settings/**", "/s/*/sign", "/s/*/decline"]

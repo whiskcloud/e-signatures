@@ -7,6 +7,7 @@ import { demoOn } from "./demo.js";
 import { completedEmail, declinedEmail, expiredEmail, reminderEmail, requestEmail, signedEmail, withdrawnEmail, type Facts, type Mail } from "./emails.js";
 import { putFile, signedKey } from "./files.js";
 import { pdfLink, signingLink } from "./links.js";
+import { postJson } from "./outbound.js";
 import {
   contractProblems,
   expiryFrom,
@@ -137,16 +138,10 @@ export const deliverWebhookNow = async (id: number) => {
   let status: number | null = null;
   let error = "";
   try {
-    const res = await fetch(d.url, {
-      method: "POST",
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-      headers: { "content-type": "application/json", "user-agent": "whisk-sign-webhooks/1", "x-signature-sha256": webhookSignature(s.webhook_secret, body) },
-      body,
-    });
+    const headers = { "content-type": "application/json", "user-agent": "whisk-sign-webhooks/1", "x-signature-sha256": webhookSignature(s.webhook_secret, body) };
+    const res = await postJson(d.url, headers, body, 15_000);
     status = res.status;
     if (!res.ok) error = `The receiver answered ${res.status}.`;
-    await res.body?.cancel().catch(() => undefined);
   } catch (err) {
     error = (err as Error).name === "TimeoutError" ? "No answer within 15 seconds." : `Could not connect: ${(err as Error).message}`;
   }
