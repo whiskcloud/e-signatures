@@ -1,18 +1,12 @@
-// Handwriting-like signatures for the sample documents, drawn as PNGs without a browser: a pen
-// path made from the person's name, rasterized with soft edges and encoded by hand. Real
-// signatures come from the signing page; this only makes the samples look real.
 import { crc32, deflateSync } from "node:zlib";
 
 type Pt = readonly [number, number];
 
-// A small deterministic random source, so a name always gives the same signature.
 const rng = (seed: string) => {
   let h = [...seed].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0, 2166136261);
   return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0), (h >>> 8) / 16777216);
 };
 
-// Control points for one letter, from its shape: tall letters loop up, letters with tails loop
-// down, round letters circle, the rest are humps. x runs along the line, y is up from it.
 const letter = (ch: string, i: number, r: () => number): readonly Pt[] => {
   const j = () => (r() - 0.5) * 0.12;
   if (i === 0) return [[0, 0.1], [0.15, 0.95 + j()], [0.45, 1 + j()], [0.3, 0.2], [0.05, 0.35], [0.7, 0.3 + j()], [1, 0.05]];
@@ -22,7 +16,6 @@ const letter = (ch: string, i: number, r: () => number): readonly Pt[] => {
   return [[0, 0.05], [0.25, 0.36 + j()], [0.45, 0.06], [0.7, 0.34 + j()], [1, 0.04]];
 };
 
-// Catmull-Rom through the points, so the pen moves smoothly.
 const smooth = (pts: readonly Pt[], steps = 8): readonly Pt[] =>
   pts.length < 3
     ? pts
@@ -39,7 +32,6 @@ const smooth = (pts: readonly Pt[], steps = 8): readonly Pt[] =>
         });
       });
 
-// penPath: each word one stroke of joined letters, slanted forward, with an underline flourish.
 const penPath = (name: string, w: number, h: number): readonly (readonly Pt[])[] => {
   const r = rng(name);
   const words = name.trim().split(/\s+/).slice(0, 3);
@@ -81,7 +73,6 @@ const chunk = (type: string, data: Uint8Array) => {
   return Buffer.concat([head, data, crc]);
 };
 
-// signaturePng answers a data URL of a transparent PNG with the name "signed" in dark ink.
 export const signaturePng = (name: string, w = 480, h = 140): string => {
   const strokes = penPath(name, w, h);
   const width = 2.6;
@@ -98,7 +89,6 @@ export const signaturePng = (name: string, w = 480, h = 140): string => {
         }
     }),
   );
-  // Each row: a filter byte (0), then RGBA pixels in ink #121633.
   const raw = Buffer.alloc((w * 4 + 1) * h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {

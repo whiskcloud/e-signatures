@@ -1,11 +1,5 @@
-// Every decision the app makes, as functions over plain, read-only data: what a new contract needs
-// before it can go out, who signs next, whether a link still opens, when a reminder is due, the
-// audit trail's hashes and the webhook signature. No database, no clock, no requests: the caller
-// passes `now` in. test/model.test.ts covers each one.
 import { createHash, createHmac } from "node:crypto";
 import { missingPlaceholders, parseContract, signersNeeded, type Fill } from "./contract.js";
-
-// ----- Shapes -----
 
 export type ContractStatus = "draft" | "sent" | "signed" | "withdrawn" | "expired";
 export type SignerStatus = "waiting" | "sent" | "viewed" | "signed" | "declined";
@@ -64,8 +58,6 @@ export type Signer = Readonly<{
 
 export type Result<T> = Readonly<{ ok: true; value: T }> | Readonly<{ ok: false; errors: readonly string[] }>;
 
-// ----- Reading input -----
-
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
 export const isEmail = (s: string) => s.length <= 254 && EMAIL.test(s);
 export const isColor = (s: string) => /^#[0-9a-f]{6}$/i.test(s);
@@ -77,8 +69,6 @@ export const MAX_SIGNERS = 20;
 
 export type SignerInput = Readonly<{ name: string; email: string; company_name: string; send_email: boolean; redirect_url: string }>;
 
-// The fields of a new contract, read leniently from a form or a JSON body. contractProblems
-// says what must change before it can be sent.
 export type ContractInput = Readonly<{
   title: string;
   signers: readonly SignerInput[];
@@ -100,7 +90,6 @@ const signerFrom = (raw: unknown): SignerInput & { order: number } => {
     name: clean(r.name, 120),
     email: clean(r.email, 254).toLowerCase(),
     company_name: clean(r.company_name, 120),
-    // An empty list of delivery methods means "don't email them; I'll share the link myself".
     send_email: Array.isArray(methods) ? methods.includes("email") : r.send_email === undefined ? true : yes(r.send_email),
     redirect_url: clean(r.redirect_url, 500),
     order: Number(r.signing_order) || 0,
@@ -108,7 +97,6 @@ const signerFrom = (raw: unknown): SignerInput & { order: number } => {
 };
 
 const fillsFrom = (raw: unknown): Record<string, Fill> => {
-  // A list in the eSignatures shape, or a plain object of key to text from a form.
   if (Array.isArray(raw))
     return Object.fromEntries(
       raw.flatMap((p: Record<string, unknown>): [string, Fill][] => {
@@ -144,7 +132,6 @@ export const readContractInput = (raw: Readonly<Record<string, unknown>>, fallba
   };
 };
 
-// contractProblems lists, in words, what stops a contract going out.
 export const contractProblems = (markdown: string, c: ContractInput): readonly string[] => {
   const parsed = parseContract(markdown);
   const need = signersNeeded(parsed.fields);
@@ -164,10 +151,6 @@ export const contractProblems = (markdown: string, c: ContractInput): readonly s
   ];
 };
 
-// ----- Who signs next -----
-
-// whoseTurn names the signers who should have the contract now. In order, that is the first
-// who has not signed; otherwise everyone who has not signed. Nobody after a decline.
 export const whoseTurn = (inOrder: boolean, signers: readonly Signer[]): readonly Signer[] => {
   const pending = [...signers].sort((a, b) => a.position - b.position).filter((s) => s.status !== "signed");
   if (pending.some((s) => s.status === "declined")) return [];
@@ -181,7 +164,6 @@ export const expiryFrom = (sentAt: Date, days: number, hours: number | null): Da
 
 export const isExpired = (c: Pick<Contract, "status" | "expires_at">, now: Date) => c.status === "sent" && !!c.expires_at && c.expires_at.getTime() <= now.getTime();
 
-// What a signer's link shows.
 export type LinkState = "sign" | "wait" | "signed" | "done" | "declined" | "withdrawn" | "expired";
 export const linkState = (c: Pick<Contract, "status" | "in_order" | "closed_reason">, me: Signer, all: readonly Signer[]): LinkState => {
   if (c.status === "signed") return "done";
@@ -192,17 +174,12 @@ export const linkState = (c: Pick<Contract, "status" | "in_order" | "closed_reas
   return whoseTurn(c.in_order, all).some((s) => s.id === me.id) ? "sign" : "wait";
 };
 
-// reminderDue: someone whose turn it is, who was emailed, has not signed and has not heard from
-// us for `everyDays` days.
 export const reminderDue = (s: Pick<Signer, "status" | "sent_at" | "reminded_at" | "send_email">, now: Date, everyDays: number) => {
   if (everyDays <= 0 || !s.send_email || !s.sent_at || (s.status !== "sent" && s.status !== "viewed")) return false;
   const last = Math.max(s.sent_at.getTime(), s.reminded_at?.getTime() ?? 0);
   return now.getTime() - last >= everyDays * 86_400_000 - 3_600_000;
 };
 
-// ----- Signatures -----
-
-// A drawn or typed signature arrives as a PNG data URL from the signing page.
 export const MAX_SIGNATURE_BYTES = 250_000;
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 export const isSignatureImage = (v: unknown): v is string => typeof v === "string" && v.length <= MAX_SIGNATURE_BYTES && PNG_DATA_URL.test(v);
@@ -211,23 +188,15 @@ export const formatDate = (at: Date, timeZone: string) => at.toLocaleDateString(
 export const formatWhen = (at: Date, timeZone: string) =>
   at.toLocaleString("en-US", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone, timeZoneName: "short" });
 
-// ----- Audit trail -----
-
-// Each event's hash covers the previous event's hash, so removing or editing any event breaks
-// every hash after it. The first event of a contract chains from its id.
 export type EventFacts = Readonly<{ contract_id: string; at: Date; action: string; actor: string; ip: string; user_agent: string; detail: string }>;
 export const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 export const genesis = (contractId: string) => sha256(`contract:${contractId}`);
 export const eventHash = (prev: string, e: EventFacts) =>
   sha256(JSON.stringify([prev, e.contract_id, e.at.toISOString(), e.action, e.actor, e.ip, e.user_agent, e.detail]));
 
-// verifyChain answers the position of the first event whose hash does not follow, or -1.
 export const verifyChain = (contractId: string, events: readonly (EventFacts & { prev_hash: string; hash: string })[]) =>
   events.findIndex((e, i) => e.prev_hash !== (i === 0 ? genesis(contractId) : events[i - 1].hash) || e.hash !== eventHash(e.prev_hash, e));
 
-// ----- API keys -----
-
-// keyFrom reads the key from whichever place the caller put it.
 export const keyFrom = (authorization: string | undefined, query: string | undefined) => {
   const [scheme, value] = (authorization ?? "").split(/\s+/, 2);
   if (/^basic$/i.test(scheme ?? "") && value) return Buffer.from(value, "base64").toString("utf8").split(":")[0] ?? "";
@@ -235,10 +204,6 @@ export const keyFrom = (authorization: string | undefined, query: string | undef
   return query ?? "";
 };
 
-// ----- Webhooks -----
-
-// The receiver checks X-Signature-SHA256: the hex HMAC-SHA256 of the raw body under the webhook
-// secret shown in Settings.
 export const webhookSignature = (secret: string, body: string) => createHmac("sha256", secret).update(body).digest("hex");
 
 export const WEBHOOK_EVENTS = [
@@ -251,8 +216,6 @@ export const WEBHOOK_EVENTS = [
   "contract-withdrawn",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
-
-// ----- Words -----
 
 export const ACTION_LABEL: Readonly<Record<string, string>> = {
   created: "Created",
@@ -281,10 +244,8 @@ export const tabStatuses = (t: Tab): readonly ContractStatus[] =>
 
 export const STATUS_LABEL: Readonly<Record<ContractStatus, string>> = { draft: "Draft", sent: "Waiting", signed: "Signed", withdrawn: "Withdrawn", expired: "Expired" };
 
-// Each signer gets a color, used for their row and their fields.
 export const SIGNER_COLORS = ["#e85d2a", "#2f6fdf", "#1f9d6b", "#9b4fd8", "#d4a017", "#d6407a", "#14919b", "#6b7280"] as const;
 export const signerColor = (position: number) => SIGNER_COLORS[(Math.max(1, position) - 1) % SIGNER_COLORS.length];
 
-// Ids: a letter for the kind, then 12 characters that are easy to read aloud.
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 export const idFrom = (bytes: Uint8Array, prefix = "") => prefix + Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");

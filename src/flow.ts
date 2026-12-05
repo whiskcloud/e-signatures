@@ -1,7 +1,3 @@
-// What happens when a contract moves: creating and sending it, each view and signature,
-// finishing, declining, withdrawing, reminders and expiry. The decisions come from model.ts;
-// this file does the effects in order: write the rows, then tell people (email) and other
-// systems (webhooks), then hand slow work to the queue. The dashboard and the API both come here.
 import { belongsTo, fillPlaceholders, parseContract, shownValue } from "./contract.js";
 import { demoOn } from "./demo.js";
 import { completedEmail, declinedEmail, expiredEmail, reminderEmail, requestEmail, signedEmail, withdrawnEmail, type Facts, type Mail } from "./emails.js";
@@ -27,8 +23,6 @@ import { contractPdf } from "./pdf.js";
 import * as store from "./store.js";
 import { baseUrl, dispatch, log, whiskApi } from "./whisk.js";
 
-// ----- Email -----
-
 const EMAIL_WHAT: Readonly<Record<string, string>> = {
   request: "Signing request",
   reminder: "Reminder",
@@ -39,8 +33,6 @@ const EMAIL_WHAT: Readonly<Record<string, string>> = {
   expired: "Expiration notice",
 };
 
-// email writes a message down, then sends it through the queue. In the demo it is written down
-// and never sent.
 export const email = async (kind: string, contractId: string | null, message: Mail | Promise<Mail>) => {
   try {
     const m = await message;
@@ -52,8 +44,6 @@ export const email = async (kind: string, contractId: string | null, message: Ma
   }
 };
 
-// sendEmailNow sends one recorded message through Whisk email. It throws on failure so the
-// queue retries; the function's failure handler marks the last failure.
 export const sendEmailNow = async (id: number, markFailure = true) => {
   const e = await store.emailById(id);
   if (!e || e.status !== "pending") return;
@@ -66,8 +56,6 @@ export const sendEmailNow = async (id: number, markFailure = true) => {
     throw err;
   }
 };
-
-// ----- The contract as other systems see it -----
 
 export const signerJson = (s: store.Settings, c: Contract, r: Signer) => {
   const fields = parseContract(c.markdown).fields.filter((f) => r.field_values[f.id] !== undefined);
@@ -107,10 +95,6 @@ export const contractJson = (s: store.Settings, c: Contract, signers: readonly S
   signers: signers.map((r) => signerJson(s, c, r)),
 });
 
-// ----- Webhooks -----
-
-// emit records one delivery for each webhook address (the one in Settings and the contract's
-// own) and queues it. In the demo nothing leaves the app. It never fails the caller.
 export const emit = async (event: WebhookEvent, contractId: string, signer?: Signer, extra: Record<string, unknown> = {}) => {
   try {
     const [s, c, all] = await Promise.all([store.settings(), store.contractById(contractId), store.signers(contractId)]);
@@ -128,8 +112,6 @@ export const emit = async (event: WebhookEvent, contractId: string, signer?: Sig
   }
 };
 
-// deliverWebhookNow posts one delivery. Anything but a 2xx answer throws, so the queue retries
-// with backoff; redirects are not followed.
 export const deliverWebhookNow = async (id: number) => {
   const d = await store.deliveryById(id);
   if (!d || d.status !== "pending") return;
@@ -149,13 +131,9 @@ export const deliverWebhookNow = async (id: number) => {
   if (error) throw new Error(error);
 };
 
-// ----- Creating and sending -----
-
 const facts = (c: Contract): Facts => ({ title: c.title, owner: c.owner_name || c.owner_email, message: c.message, subject: c.request_subject, expiresAt: c.expires_at });
 const dashboardLink = (c: Contract) => `${baseUrl()}/c/${c.id}`;
 
-// tell sends the request to the signers whose turn it is: an email unless they get their link
-// another way, and a webhook either way.
 const tell = async (s: store.Settings, c: Contract, who: readonly Signer[]) => {
   await Promise.all(who.map((r) => (r.send_email && r.email ? email("request", c.id, requestEmail(s, facts(c), r.email, signingLink(s.secret, r.id))) : undefined)));
   for (const r of who) await emit("contract-sent-to-signer", c.id, r);
@@ -163,14 +141,12 @@ const tell = async (s: store.Settings, c: Contract, who: readonly Signer[]) => {
 
 export type Owner = Readonly<{ id: string; name: string; email: string }>;
 
-// saveContract writes a draft from the input. With send, it also goes out, if nothing stops it.
 export const saveContract = async (
   id: string,
   template: Readonly<{ id: string | null; markdown: string }>,
   given: ContractInput,
   o: Readonly<{ owner: Owner; source: "dashboard" | "api"; send: boolean; who: store.Actor }>,
 ): Promise<Result<Contract>> => {
-  // {{business_name}} fills itself from Settings unless the sender gave it.
   const s = await store.settings();
   const input: ContractInput = { ...given, placeholders: { business_name: { text: s.business_name }, ...given.placeholders } };
   if (o.send) {
@@ -202,7 +178,6 @@ export const saveContract = async (
   return o.send ? sendContract(draft, input.expires_in_hours, o.who) : { ok: true, value: draft };
 };
 
-// sendContract fills in the placeholders, freezes the text and its hash, and sends it.
 export const sendContract = async (draft: Contract, expiresInHours: number | null, who: store.Actor): Promise<Result<Contract>> => {
   const s = await store.settings();
   const all = await store.signers(draft.id);
@@ -236,18 +211,13 @@ export const resend = async (c: Contract, r: Signer, who: store.Actor) => {
   await emit("contract-reminder-sent-to-signer", c.id, r);
 };
 
-// ----- Signing -----
-
 export const viewed = (c: Contract, r: Signer, who: store.Actor) =>
   store.markViewed(r, who).then((first) => (first ? emit("signer-viewed-the-contract", c.id, r) : undefined));
 
-// mineFor: the fields a signer fills in, with any defaults the sender gave.
 export const fieldsFor = (c: Contract, r: Pick<Signer, "position">, count: number) => parseContract(c.markdown).fields.filter((f) => belongsTo(f, r.position, count));
 
 export const signedBy = (all: readonly Signer[]) => statusAfterSigning(all) === "signed";
 
-// afterSigning runs once a signer's answers are stored: the next signers in order get their
-// request, the sender hears about it, and a finished contract gets its signed PDF.
 export const afterSigning = async (c: Contract, signer: Signer, all: readonly Signer[]) => {
   const s = await store.settings();
   await emit("signer-signed", c.id, signer);
@@ -258,8 +228,6 @@ export const afterSigning = async (c: Contract, signer: Signer, all: readonly Si
   if (c.owner_email) await email("signed", c.id, signedEmail(s, c.title, c.owner_email, signer.name, all.filter((r) => r.status !== "signed").length, dashboardLink(c)));
 };
 
-// finishContract makes the signed PDF and sends everyone their copy. Safe to run twice: a
-// contract that already has its signed PDF is left alone.
 export const finishContract = async (contractId: string) => {
   const c = await store.contractById(contractId);
   if (!c || c.status !== "signed" || c.signed_key) return;
@@ -291,8 +259,6 @@ export const withdraw = async (c: Contract, reason: string, who: store.Actor) =>
   return true;
 };
 
-// daily expires overdue contracts and reminds people whose turn it is. Run by the daily
-// function; each contract is its own small piece of work.
 export const daily = async (now = new Date()) => {
   const s = await store.settings();
   const open = await store.openContracts();

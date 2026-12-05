@@ -1,6 +1,3 @@
-// Verify: anyone can check a PDF against the contracts signed here. The browser works out the
-// file's SHA-256 and asks about that; the file itself never leaves the visitor's computer. The
-// signed PDF's own link for other systems (contract_pdf_url) is served here too.
 import type { Hono } from "hono";
 import { getFile } from "../files.js";
 import { contractFromPdfToken } from "../links.js";

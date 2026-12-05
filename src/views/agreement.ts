@@ -1,6 +1,3 @@
-// The agreement as a plain HTML page: the title, the words and headings, each field where it sits
-// in the text, and the signatures at the end. The signing page, the contract page and the
-// previews all draw it from here, so everyone sees the same thing.
 import { raw } from "hono/html";
 import { belongsTo, contractHtml, escapeHtml, fieldPreview, parseContract, shownValue, type FieldDef } from "../contract.js";
 import { formatWhen, type Contract, type Signer } from "../model.js";
@@ -10,10 +7,8 @@ type Who = Pick<Signer, "id" | "position" | "name" | "company_name" | "status" |
 export type AgreementView = Readonly<{
   contract: Pick<Contract, "title" | "markdown" | "field_defaults">;
   signers: readonly Who[];
-  // The signer looking at it, whose fields are inputs. None on the staff side.
   me?: Who;
   timeZone: string;
-  // A draft has no answers yet: fields show who fills them in.
   draft?: boolean;
 }>;
 
@@ -37,8 +32,6 @@ const input = (f: FieldDef, value: string) => {
 const shown = (f: FieldDef, v: string | undefined) =>
   f.type === "checkbox" ? `<span class="box${v === "yes" ? " on" : ""}" aria-label="${v === "yes" ? "Checked" : "Not checked"}"></span>` : e(v ? shownValue(f, v) : "");
 
-// One field, for whoever is looking: the viewer's own part is an input; everyone else's part is
-// their answer, or their name until they have answered.
 const field = (v: AgreementView) => (f: FieldDef) => {
   if (v.draft) return fieldPreview(f);
   const owners = v.signers.filter((s) => belongsTo(f, s.position, v.signers.length));
@@ -72,7 +65,6 @@ const signature = (v: AgreementView) => (s: Who) => `<div class="sig${s.status =
   <div class="sig-meta">${s.status === "signed" && s.signed_at ? `Signed ${e(formatWhen(s.signed_at, v.timeZone))}` : s.status === "declined" ? "Declined" : "Not signed yet"}</div>
 </div>`;
 
-// agreement answers the whole page body: title, text with fields, signatures.
 export const agreement = (v: AgreementView) => {
   const parsed = parseContract(v.contract.markdown);
   const sigs = v.draft ? "" : `<section class="sigs"><h2>Signatures</h2><div class="sig-grid">${v.signers.map(signature(v)).join("")}</div></section>`;

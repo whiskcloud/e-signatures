@@ -1,13 +1,9 @@
-// The PDFs: the uploaded original and the signed copy, kept in Whisk storage (storage: true).
-// Run without Whisk (WHISK_STORAGE_ENDPOINT unset), they go to a folder under /tmp instead, so
-// every screen works on a laptop.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 type Store = Readonly<{ put: (key: string, bytes: Uint8Array) => Promise<void>; get: (key: string) => Promise<Uint8Array> }>;
 
 const s3Store = async (): Promise<Store> => {
-  // The SDK is CommonJS; bundled, its exports can arrive under default.
   const mod = await import("@aws-sdk/client-s3");
   const { S3Client, PutObjectCommand, GetObjectCommand } = ("S3Client" in mod ? mod : (mod as unknown as { default: typeof mod }).default) as typeof mod;
   const client = new S3Client({

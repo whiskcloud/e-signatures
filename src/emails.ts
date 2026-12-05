@@ -1,4 +1,3 @@
-// The app's emails: short, plain, one button. Each answers subject, HTML and text.
 import { html, raw } from "hono/html";
 import { formatDate, isColor } from "./model.js";
 import type { Settings } from "./store.js";

@@ -1,4 +1,3 @@
-// The pages. Each is a function of plain data that answers HTML; routes load the data.
 import { html, raw } from "hono/html";
 import { contractHtml, fieldPreview, fillPlaceholders, parseContract, placeholderKeys, signersNeeded, WHO_LABEL, type Fill } from "../contract.js";
 import { ACTION_LABEL, STATUS_LABEL, TABS, formatDate, formatWhen, signerColor, type Contract, type ContractStatus, type Signer, type Tab, type Template } from "../model.js";
@@ -7,7 +6,6 @@ import { agreement } from "./agreement.js";
 import { icon } from "./icons.js";
 import { notice, type Html } from "./layout.js";
 
-// json puts data in the page for its script; "<" is escaped so nothing in it can end the tag.
 export const json = (id: string, data: unknown) => raw(`<script type="application/json" id="${id}">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`);
 
 export const message = (title: string, body: string, link?: { href: string; label: string }) => html`<section class="result">
@@ -56,8 +54,6 @@ const row = (c: ContractRow, tz: string) => {
   </a>`;
 };
 
-// ----- Contracts -----
-
 export const home = (s: Settings, p: { rows: readonly ContractRow[]; tab: Tab; q: string; counts: Readonly<Record<string, number>>; templates: number; flash?: string }) => {
   const n = (k: string) => p.counts[k] ?? 0;
   const total = ["draft", "sent", "signed", "withdrawn", "expired"].reduce((a, k) => a + n(k), 0);
@@ -94,7 +90,6 @@ const templateFacts = (t: Pick<Template, "markdown">) => {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Choosing a template is the first step of a new contract.
 export const pickTemplate = (list: readonly Template[]) => html`<div class="wrap">
   <div class="page-head"><div><div class="crumbs"><a href="/">${icon.left} Contracts</a></div><h1>New contract</h1></div><a class="btn" href="/templates/new">${icon.plus} New template</a></div>
   ${list.length
@@ -123,13 +118,11 @@ const signerRow = (s: ComposeValues["signers"][number], i: number) => html`<li c
   <button class="btn small ghost remove" type="button" aria-label="Remove">${icon.trash}</button>
 </li>`;
 
-// The compose form: who signs, the blanks, and a live preview of the agreement as it will go.
 export const compose = (
   s: Settings,
   p: { template: Pick<Template, "id" | "title" | "markdown">; values: ComposeValues; action: string; draftId?: string; errors?: readonly string[]; flash?: string },
 ) => {
   const parsed = parseContract(p.template.markdown);
-  // Most agreements have two sides, so a new contract starts with two signer rows.
   const need = Math.max(signersNeeded(parsed.fields), p.draftId ? 1 : 2);
   const keys = placeholderKeys(p.template.markdown);
   const rows = p.values.signers.length >= need ? p.values.signers : [...p.values.signers, ...Array.from({ length: need - p.values.signers.length }, () => ({ name: "", email: "", company_name: "" }))];
@@ -167,7 +160,6 @@ export const compose = (
 </div>`;
 };
 
-// The agreement before sending: blanks still to fill are highlighted, fields show who fills them.
 export const agreementPreview = (title: string, markdown: string) =>
   raw(`<article class="agreement"><h1>${title.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)}</h1>${contractHtml(parseContract(markdown), fieldPreview)}</article>`);
 
@@ -289,8 +281,6 @@ export const detail = (
 </div>`;
 };
 
-// ----- Templates -----
-
 export const templatesPage = (list: readonly Template[], flash?: string) => html`<div class="wrap">
   <div class="page-head"><div><h1>Templates</h1></div><a class="btn primary" href="/templates/new">${icon.plus} New template</a></div>
   ${notice("good", flash)}
@@ -346,8 +336,6 @@ export const templateEditor = (p: { t?: Pick<Template, "id" | "title" | "markdow
     ? html`<form method="post" action="/templates/${p.t.id}/delete" data-confirm="Delete this template? Contracts already sent keep their text." style="margin:-56px 0 80px"><button class="btn small ghost danger" type="submit">${icon.trash} Delete template</button></form>`
     : ""}
 </div>`;
-
-// ----- Settings -----
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Berlin", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "UTC"];
 
@@ -411,8 +399,6 @@ curl ${p.base}/api/v1/contracts -H "Authorization: Bearer $SIGN_API_KEY" \\
 </div>`;
 };
 
-// ----- Signing -----
-
 export type SignView = Readonly<{
   token: string;
   business: string;
@@ -434,8 +420,6 @@ const signNotice = (v: SignView): Html | string =>
         ? html`<p class="sign-note good">${icon.check} Signed by everyone</p>`
         : "";
 
-// The signing page is the agreement itself, plain, with the signer's fields in place and one
-// button at the bottom.
 export const signPage = (v: SignView) => html`${v.state === "sign" ? json("sign", { token: v.token, name: v.me.name }) : ""}
 <div class="sign-page">
   <p class="sign-from">${v.from}</p>
@@ -463,8 +447,6 @@ export const signClosed = (kind: "declined" | "youDeclined" | "withdrawn" | "exp
     <p class="muted">${body}</p>
   </section>`;
 };
-
-// ----- Verify -----
 
 export const verifyPage = () => html`<section class="verify">
   <h1>Verify a signed PDF</h1>

@@ -1,5 +1,3 @@
-// The signer's side: public pages reached only with a signed link (links.ts). The signer is not
-// a Whisk user; the link is their proof of receiving the request.
 import type { Context, Hono } from "hono";
 import { checkAnswers } from "../contract.js";
 import { getFile } from "../files.js";
@@ -12,7 +10,6 @@ import { actor, jsonError, notFound, pdfResponse, render, text } from "../web.js
 
 type Opened = Readonly<{ c: Contract; me: Signer; all: readonly Signer[]; token: string }>;
 
-// opened finds the contract and signer a link names, or nothing if the link is not genuine.
 const opened = async (ctx: Context): Promise<Opened | undefined> => {
   const token = ctx.req.param("token") ?? "";
   const s = await store.settings();
@@ -53,8 +50,6 @@ export const signRoutes = (app: Hono) => {
     return pdfResponse(ctx, await getFile(o.c.signed_key), `${o.c.title} (signed).pdf`, true);
   });
 
-  // Signing: the signer's answers and their drawn or typed signature, as JSON. Tapping Sign is
-  // the signer's agreement to sign electronically.
   app.post("/s/:token/sign", async (ctx) => {
     const o = await opened(ctx);
     if (!o) return badLink(ctx);

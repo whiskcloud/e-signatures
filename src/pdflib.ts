@@ -1,5 +1,3 @@
-// pdf-lib and fontkit, loaded on first use. They are CommonJS, so in the bundle their exports
-// can sit under `default`; these unwrap either way.
 type PdfLib = typeof import("pdf-lib");
 type Fontkit = Parameters<import("pdf-lib").PDFDocument["registerFontkit"]>[0];
 

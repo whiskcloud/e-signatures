@@ -1,11 +1,7 @@
-// Reading and writing rows. Each function is one small query or one short transaction;
-// decisions live in model.ts and contract.ts.
 import { createHash, randomBytes } from "node:crypto";
 import { sql, type Tx } from "./db.js";
 import { eventHash, genesis, idFrom, tabStatuses, type Contract, type ContractStatus, type Signer, type SignerInput, type Tab, type Template } from "./model.js";
 import type { Answers, Fill } from "./contract.js";
-
-// ----- Settings -----
 
 export type Settings = Readonly<{
   business_name: string;
@@ -28,8 +24,6 @@ export const saveSettings = (s: Omit<Settings, "secret" | "webhook_secret">) =>
 
 export const newWebhookSecret = () => sql`update settings set webhook_secret = ${`whsec_${randomBytes(24).toString("base64url")}`} where id = 1`;
 
-// ----- Templates -----
-
 export const newTemplateId = () => idFrom(randomBytes(12), "t");
 export const templates = () => sql<Template[]>`select id, title, markdown, created_by, created_at, updated_at from templates order by title`;
 export const templateById = async (id: string): Promise<Template | undefined> =>
@@ -41,8 +35,6 @@ export const saveTemplate = async (id: string, title: string, markdown: string, 
 };
 export const deleteTemplate = (id: string) => sql`delete from templates where id = ${id}`;
 
-// ----- Contracts -----
-
 const contractCols = sql`id, template_id, title, markdown, content_sha256, placeholders, field_defaults, status, in_order, test, source, metadata, message,
   request_subject, webhook_url, owner_id, owner_name, owner_email, signed_key, signed_sha256, created_at, sent_at, signed_at, expires_at, closed_reason`;
 const signerCols = sql`id, contract_id, position, name, email, company_name, send_email, redirect_url, status, field_values, signature, signature_kind,
@@ -52,7 +44,6 @@ export const newContractId = () => idFrom(randomBytes(12), "c");
 
 export type ContractRow = Contract & { signers: readonly Pick<Signer, "position" | "name" | "email" | "status">[] };
 
-// listContracts: the newest contracts on a tab, each with its signers.
 export const listContracts = (tab: Tab, q: string, limit = 200) => {
   const statuses = tabStatuses(tab) as ContractStatus[];
   const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
@@ -72,12 +63,8 @@ export const contractById = async (id: string): Promise<Contract | undefined> =>
 export const signers = (contractId: string) => sql<Signer[]>`select ${signerCols} from signers where contract_id = ${contractId} order by position`;
 export const signerById = async (id: number): Promise<Signer | undefined> => (await sql<Signer[]>`select ${signerCols} from signers where id = ${id}`)[0];
 
-// ----- The audit trail -----
-
 export type Actor = Readonly<{ actor: string; ip?: string; userAgent?: string }>;
 
-// addEvent appends to a contract's trail inside the caller's transaction. Locking the contract
-// row first keeps two signers finishing at once from forking the hash chain.
 export const addEvent = async (tx: Tx, contractId: string, action: string, who: Actor, detail = "") => {
   await tx`select id from contracts where id = ${contractId} for update`;
   const [last] = await tx<{ hash: string }[]>`select hash from events where contract_id = ${contractId} order by id desc limit 1`;
@@ -92,8 +79,6 @@ export const events = (contractId: string) =>
   sql<EventRow[]>`select id, contract_id, at, action, actor, ip, user_agent, detail, prev_hash, hash from events where contract_id = ${contractId} order by id`;
 
 export const logEvent = (contractId: string, action: string, who: Actor, detail = "") => sql.begin((tx) => addEvent(tx, contractId, action, who, detail));
-
-// ----- Changes -----
 
 export type Draft = Readonly<{
   id: string;
@@ -119,7 +104,6 @@ const writeSigners = async (tx: Tx, contractId: string, list: readonly SignerInp
     await tx`insert into signers ${tx(list.map((s, i) => ({ contract_id: contractId, position: i + 1, name: s.name, email: s.email, company_name: s.company_name, send_email: s.send_email, redirect_url: s.redirect_url })))}`;
 };
 
-// saveDraft writes a new draft, or replaces an existing draft's details and signers.
 export const saveDraft = (d: Draft, who: Actor) =>
   sql.begin(async (tx) => {
     const [existing] = await tx<{ status: string }[]>`select status from contracts where id = ${d.id} for update`;
@@ -145,8 +129,6 @@ export const saveDraft = (d: Draft, who: Actor) =>
     return true;
   });
 
-// send moves a draft out for signing with its final text: the signers whose turn it is are
-// marked sent.
 export const send = (contractId: string, markdown: string, contentSha: string, firstIds: readonly number[], expiresAt: Date | null, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${contractId} for update`;
@@ -157,7 +139,6 @@ export const send = (contractId: string, markdown: string, contentSha: string, f
     return true;
   });
 
-// markViewed answers true the first time a signer opens their link.
 export const markViewed = (s: Signer, who: Actor) =>
   s.viewed_at
     ? Promise.resolve(false)
@@ -173,8 +154,6 @@ export const linkCopied = (s: Signer, who: Actor) =>
     await addEvent(tx, s.contract_id, "link_copied", who, s.email || s.name);
   });
 
-// sign stores one signer's answers and signature. It answers every signer afterwards, or
-// undefined when this signer may no longer sign (already signed, or the contract closed).
 export const sign = (s: Signer, values: Answers, signature: string, kind: "drawn" | "typed", who: Actor, allSigned: (all: readonly Signer[]) => boolean) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${s.contract_id} for update`;
@@ -191,11 +170,9 @@ export const sign = (s: Signer, values: Answers, signature: string, kind: "drawn
     return all;
   });
 
-// markTurn marks the signers whose turn has come as sent.
 export const markTurn = (ids: readonly number[]) =>
   ids.length ? sql`update signers set status = 'sent', sent_at = now() where id = any(${ids as number[]}) and status = 'waiting'` : Promise.resolve();
 
-// A decline withdraws the contract, as it does on eSignatures.
 export const decline = (s: Signer, reason: string, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${s.contract_id} for update`;
@@ -206,7 +183,6 @@ export const decline = (s: Signer, reason: string, who: Actor) =>
     return true;
   });
 
-// close withdraws or expires a contract that is out for signing.
 export const close = (contractId: string, status: "withdrawn" | "expired", reason: string, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${contractId} for update`;
@@ -224,15 +200,12 @@ export const reminded = (s: Signer, who: Actor) =>
     await addEvent(tx, s.contract_id, "reminded", who, s.email);
   });
 
-// Only drafts can be deleted; a sent contract's trail is kept.
 export const deleteDraft = (contractId: string) => sql`delete from contracts where id = ${contractId} and status = 'draft'`;
 
 export const openContracts = () => sql<Contract[]>`select ${contractCols} from contracts c where status = 'sent'`;
 
 export const contractBySha = async (sha: string): Promise<Contract | undefined> =>
   (await sql<Contract[]>`select ${contractCols} from contracts c where signed_sha256 = ${sha} limit 1`)[0];
-
-// ----- Email -----
 
 export type EmailRow = Readonly<{ id: number; contract_id: string | null; kind: string; to_email: string; subject: string; html: string; text: string; status: string; error: string; created_at: Date }>;
 
@@ -249,12 +222,9 @@ export const markEmail = (id: number, status: "sent" | "failed", error = "") =>
 export const emailsFor = (contractId: string) =>
   sql<EmailRow[]>`select id, contract_id, kind, to_email, subject, '' as html, '' as text, status, error, created_at from emails where contract_id = ${contractId} order by id desc limit 50`;
 
-// ----- API keys -----
-
 export type ApiKey = Readonly<{ id: number; label: string; prefix: string; created_by: string; created_at: Date; last_used_at: Date | null }>;
 const keyHash = (raw: string) => createHash("sha256").update(raw).digest("hex");
 
-// makeKey answers the new key, which is shown once and kept only as a hash.
 export const makeKey = async (label: string, by: string) => {
   const raw = `sk_${randomBytes(24).toString("base64url")}`;
   await sql`insert into api_keys (label, prefix, hash, created_by) values (${label}, ${raw.slice(0, 10)}, ${keyHash(raw)}, ${by})`;
@@ -267,8 +237,6 @@ export const keyFor = async (raw: string): Promise<ApiKey | undefined> => {
     returning id, label, prefix, created_by, created_at, last_used_at`;
   return k;
 };
-
-// ----- Webhook deliveries -----
 
 export type Delivery = Readonly<{ id: number; contract_id: string | null; url: string; event: string; payload: unknown; status: string; attempts: number; last_status: number | null; last_error: string; created_at: Date }>;
 

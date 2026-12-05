@@ -1,12 +1,7 @@
-// Helpers the page scripts share: sending with the platform's challenge solved when asked,
-// small DOM helpers and a toast.
-
 type Challenge = { algorithm: string; challenge: string; maxnumber?: number; salt: string; signature: string };
 
 const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 
-// solve finds the number whose sha256(salt + n) is the challenge (Altcha), and answers the
-// base64 payload the platform expects in the X-Altcha header.
 const solve = async (c: Challenge) => {
   const enc = new TextEncoder();
   const max = c.maxnumber ?? 1_000_000;
@@ -17,8 +12,6 @@ const solve = async (c: Challenge) => {
   throw new Error("Could not solve the challenge.");
 };
 
-// send makes a request; if the platform answers that it wants a solved challenge (a public
-// form on the live demo, or the signing page), it solves it and sends once more.
 export const send = async (url: string, init: RequestInit = {}): Promise<Response> => {
   const res = await fetch(url, { credentials: "same-origin", ...init });
   if (res.status !== 403) return res;
@@ -33,7 +26,6 @@ export const send = async (url: string, init: RequestInit = {}): Promise<Respons
 export const sendJson = (url: string, method: string, data: unknown) =>
   send(url, { method, headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(data) });
 
-// errorText reads the {error: {message}} body every JSON route answers with.
 export const errorText = async (res: Response) => {
   const body = await res.json().catch(() => null);
   return (body?.error?.message as string | undefined) ?? `Something went wrong (${res.status}). Try again.`;
@@ -64,8 +56,6 @@ export const toast = (text: string) => {
   setTimeout(() => t.remove(), 2600);
 };
 
-// Icons used by the scripts, the same drawings as the server's. Each call makes a new element
-// from the app's own fixed drawings, so no text from a person is ever parsed as markup.
 const PATHS = {
   sign: '<path d="M3 17c3-5 5-9 7-9 3 0-3 9 0 9 2 0 3-3 5-3 1.5 0 1 3 3 3h3"/><path d="M3 21h18"/>',
   initials: '<path d="M5 18V6M5 6l4 0M9 18l3-12 3 12M10 14h4"/><path d="M19 6v12"/>',

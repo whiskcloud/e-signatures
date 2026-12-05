@@ -1,6 +1,3 @@
-// The signed PDF, made with pdf-lib once everyone has signed: the agreement typeset from its
-// Markdown with every answer filled in, each signer's signature, and certificate pages that
-// record who signed, how, from where and when. pdf-lib is loaded only when a PDF is made.
 import { readFile } from "node:fs/promises";
 import type { Token, Tokens } from "marked";
 import { belongsTo, lexer, parseContract, shownValue, type FieldDef } from "./contract.js";
@@ -14,14 +11,11 @@ type PDFFont = import("pdf-lib").PDFFont;
 type PDFDocument = import("pdf-lib").PDFDocument;
 type RGB = ReturnType<PdfLib["rgb"]>;
 
-// The fonts ship with the app (OFL). The build copies them next to the bundle; tests read them
-// from node_modules.
 const fontFile = async (file: string) =>
   readFile(new URL(`./fonts/${file}`, import.meta.url)).catch(() =>
     readFile(new URL(`../node_modules/@expo-google-fonts/figtree/${file.replace(/^Figtree_|\.ttf$/g, "")}/${file}`, import.meta.url)),
   );
 
-// deviceName turns a user agent into a few words: "Safari on iPhone".
 export const deviceName = (ua: string) => {
   const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
   const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
@@ -31,12 +25,9 @@ export const deviceName = (ua: string) => {
 const dataUrlBytes = (v: string) => Uint8Array.from(Buffer.from(v.slice(v.indexOf(",") + 1), "base64"));
 const hexRgb = (L: PdfLib, hex: string) => L.rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
 
-// ----- Inline text: runs of one style, broken into lines -----
-
 type Style = "regular" | "bold" | "italic";
 type Run = Readonly<{ text: string; style: Style }>;
 
-// runsOf flattens Markdown's inline tokens into styled runs of text.
 const runsOf = (tokens: readonly Token[] | undefined, style: Style = "regular"): readonly Run[] =>
   (tokens ?? []).flatMap((t): readonly Run[] => {
     const tk = t as Tokens.Generic;
@@ -53,7 +44,6 @@ const wordsOf = (runs: readonly Run[]): readonly Word[] =>
 
 type Fonts = Readonly<Record<Style, PDFFont>>;
 
-// lines greedily fills lines up to `width`.
 const lines = (words: readonly Word[], fonts: Fonts, size: number, width: number): readonly (readonly Word[])[] =>
   words.reduce<Word[][]>(
     (acc, w) => {
@@ -65,8 +55,6 @@ const lines = (words: readonly Word[], fonts: Fonts, size: number, width: number
     [[]],
   );
 
-// ----- The page cursor -----
-
 const W = 595.28;
 const H = 841.89;
 
@@ -77,7 +65,6 @@ type Cursor = {
 
 export type Certificate = Readonly<{ contract: Contract; signers: readonly Signer[]; events: readonly EventRow[]; settings: Settings; verifyUrl: string }>;
 
-// contractPdf typesets the agreement, the signatures and the certificate.
 export const contractPdf = async (c: Certificate): Promise<Uint8Array> => {
   const L = await pdfLib();
   const pdf = await L.PDFDocument.create();
@@ -120,7 +107,6 @@ const drawAgreement = async (L: PdfLib, pdf: PDFDocument, c: Certificate, fonts:
     if (cur.y - h < M + 20) newPage();
   };
 
-  // paragraph draws styled words, wrapped, starting at x.
   const paragraph = (runs: readonly Run[], x: number, size: number, lead: number, color: RGB = ink, f: Fonts = fonts) => {
     const width = W - M - x;
     lines(wordsOf(runs), f, size, width).forEach((line) => {
@@ -216,7 +202,6 @@ const drawAgreement = async (L: PdfLib, pdf: PDFDocument, c: Certificate, fonts:
     }
   };
 
-  // A field shows its label, then each answer that belongs to it.
   const field = (f: FieldDef) => {
     const count = c.signers.length;
     const owners = c.signers.filter((s) => belongsTo(f, s.position, count));
@@ -247,12 +232,10 @@ const drawAgreement = async (L: PdfLib, pdf: PDFDocument, c: Certificate, fonts:
     cur.y -= 12;
   };
 
-  // The title, then the agreement.
   paragraph([{ text: c.contract.title, style: "bold" }], M, 22, 28);
   cur.y -= 12;
   parseContract(c.contract.markdown).parts.forEach((p) => (p.kind === "md" ? lexer(p.text).forEach((t) => block(t, M)) : field(p.field)));
 
-  // The signatures, two to a row.
   cur.y -= 10;
   need(150);
   paragraph([{ text: "Signatures", style: "bold" }], M, 13.5, 18);
@@ -277,7 +260,6 @@ const drawAgreement = async (L: PdfLib, pdf: PDFDocument, c: Certificate, fonts:
   }
 };
 
-// The certificate pages, A4, drawn top to bottom with a cursor that starts a new page when full.
 const drawCertificate = async (L: PdfLib, pdf: PDFDocument, c: Certificate, fonts: Fonts) => {
   const { regular, bold } = fonts;
   const M = 48;
@@ -300,7 +282,6 @@ const drawCertificate = async (L: PdfLib, pdf: PDFDocument, c: Certificate, font
   const need = (h: number) => {
     if (y - h < M + 24) newPage();
   };
-  // text writes one line, trimmed with an ellipsis to fit `width`.
   const text = (s: string, x: number, size: number, f: PDFFont, color = ink, width = W - M - x) => {
     let t = s;
     while (t.length > 1 && f.widthOfTextAtSize(t, size) > width) t = t.slice(0, -2) + "…";
@@ -384,7 +365,6 @@ const drawCertificate = async (L: PdfLib, pdf: PDFDocument, c: Certificate, font
     text(ACTION_LABEL[e.action] ?? e.action, col.what, 8.5, bold, ink, 115);
     text(e.actor, col.who, 8.5, regular, ink, col.ip - col.who - 8);
     text(e.ip, col.ip, 8.5, regular, muted, 80);
-    // The detail sits under the row, across What and Who, so a long one is not cut short.
     if (e.detail) {
       y -= 11;
       text(e.detail, col.what, 7.5, regular, muted, W - M - col.what);

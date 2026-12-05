@@ -1,6 +1,3 @@
-// The sample templates a new install starts with. Each is plain Markdown: {{placeholders}} are
-// filled in when a contract is sent, and lines ending in a JSON config in backticks are fields a
-// signer fills in (see contract.ts). {{business_name}} fills itself from Settings.
 export type Sample = Readonly<{ key: string; title: string; markdown: string }>;
 
 const nda = `This agreement is between **{{business_name}}** and **{{counterparty}}**, so that each can share confidential information with the other for this purpose: {{purpose}}.

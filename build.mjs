@@ -1,6 +1,3 @@
-// Builds the app into dist/: the server and the migration, each one file with its
-// dependencies inside (so the image needs no node_modules), the page scripts and the fonts.
-// The type check is `npm run typecheck`; this only builds.
 import { build } from "esbuild";
 import { copyFile, mkdir } from "node:fs/promises";
 
@@ -8,7 +5,6 @@ await build({
   entryPoints: ["src/index.ts", "src/migrate.ts"],
   outdir: "dist",
   bundle: true,
-  // Libraries loaded only when needed (pdf-lib, the storage client) go in their own files.
   splitting: true,
   chunkNames: "chunks/[name]-[hash]",
   platform: "node",
@@ -17,7 +13,6 @@ await build({
   sourcemap: "linked",
   legalComments: "none",
   logLevel: "warning",
-  // Some dependencies are CommonJS and call require(); an ES module bundle has none of its own.
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
 });
 

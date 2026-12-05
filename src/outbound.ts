@@ -1,8 +1,3 @@
-// Outgoing webhook calls to addresses people type in. Every address is checked when it is
-// dialled, not only when it is saved: a name that resolves to a private, loopback, link-local
-// or cloud metadata address is refused, and the connection goes to the address that was
-// checked, so a name cannot answer differently between the check and the call. Redirects are
-// never followed.
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -25,7 +20,6 @@ const ranges: readonly (readonly [string, number, "ipv4" | "ipv6"])[] = [
   ["240.0.0.0", 4, "ipv4"],
   ["::", 128, "ipv6"],
   ["::1", 128, "ipv6"],
-  // IPv4-mapped addresses (::ffff:10.0.0.1) are checked against the IPv4 ranges by BlockList.
   ["64:ff9b::", 96, "ipv6"],
   ["100::", 64, "ipv6"],
   ["2001:db8::", 32, "ipv6"],
@@ -37,8 +31,6 @@ const ranges: readonly (readonly [string, number, "ipv4" | "ipv6"])[] = [
 
 const blocked = ranges.reduce((list, [net, prefix, type]) => (list.addSubnet(net, prefix, type), list), new BlockList());
 
-// isPrivateAddress says whether an IP address is one a webhook must never reach. Anything that
-// is not an IP address counts as private, so a mistake refuses rather than allows.
 export const isPrivateAddress = (ip: string): boolean => {
   const bare = ip.replace(/^\[|\]$/g, "");
   const v = isIP(bare);
@@ -49,7 +41,6 @@ const refused = (host: string) => Object.assign(new Error(`${host} is a private 
 
 type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
 
-// guardedLookup resolves a name and refuses it when any address it gives is private.
 const guardedLookup = (hostname: string, options: { all?: boolean }, cb: LookupCallback) =>
   dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return cb(err, []);
@@ -60,9 +51,6 @@ const guardedLookup = (hostname: string, options: { all?: boolean }, cb: LookupC
 
 export type PostResult = { status: number; ok: boolean };
 
-// postJson sends one POST and answers the status. It throws when the address is refused, the
-// connection fails, or no answer comes within timeoutMs (an error named TimeoutError).
-// allowLocal is for a laptop run only: it lets http://localhost through unchecked.
 export const postJson = (raw: string, headers: Record<string, string>, body: string, timeoutMs: number, allowLocal = false): Promise<PostResult> =>
   new Promise((resolve, reject) => {
     const url = new URL(raw);

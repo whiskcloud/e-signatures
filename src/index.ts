@@ -17,7 +17,6 @@ import { env, inngest, log } from "./whisk.js";
 
 const app = new Hono();
 
-// Every request: one JSON log line with the request id.
 app.use("*", async (c, next) => {
   const started = Date.now();
   await next();
@@ -34,8 +33,6 @@ app.get("/health", async (c) => {
   }
 });
 
-// Static files: the stylesheet, the page scripts (built from src/client) and the fonts (OFL),
-// so pages make no requests to anyone else.
 app.get("/assets/app.css", (c) => {
   c.header("Cache-Control", "public, max-age=3600");
   return c.body(css, 200, { "content-type": "text/css; charset=utf-8" });
@@ -50,7 +47,6 @@ app.get("/assets/:file{[A-Za-z0-9._-]+\\.(js|woff2)}", async (c) => {
   return c.body(new Uint8Array(bytes), 200, { "content-type": types[file.split(".").pop()!] ?? "application/octet-stream" });
 });
 
-// Function runs arrive here from the platform with the service identity.
 const inngestHandler = inngestServe({ client: inngest, functions });
 app.on(["GET", "POST", "PUT"], "/.whisk/inngest", (c) => inngestHandler(c));
 
@@ -77,7 +73,6 @@ app.onError(async (err, c) => {
 
 const server = nodeServe({ fetch: app.fetch, port: Number(env("PORT", "8080")), hostname: "0.0.0.0" }, (info) => log.info({ port: info.port }, "listening"));
 
-// SIGTERM: stop accepting, finish in-flight requests, close the pool, exit within the grace period.
 const shutdown = () => {
   log.info("shutting down");
   server.close(async () => {

@@ -1,6 +1,3 @@
-// Settings: the business's name and color, where replies go, expiry, reminders, time zone, the
-// webhook address and secret, and API keys. Every staff member can read them; owners and admins
-// change them.
 import type { Context, Hono } from "hono";
 import { demoOn } from "../demo.js";
 import { isColor, isEmail, isHttpsUrl } from "../model.js";
@@ -55,7 +52,6 @@ export const settingsRoutes = (app: Hono) => {
     return c.redirect("/settings?ok=saved", 303);
   });
 
-  // A new key is shown once, on the page that answers this request, and never again.
   app.post("/settings/keys", async (c) => {
     const id = who(c);
     if (!isStaff(id)) return notFound(c);

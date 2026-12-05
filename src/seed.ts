@@ -1,7 +1,3 @@
-// Sample data, so a new install (and the demo) is never empty: the three sample templates, a
-// mutual NDA signed by both with its signed PDF, a contractor agreement waiting on its second
-// signer, and a draft offer letter. The people are made up and their addresses are on
-// example.com, which never receives mail; the samples never send reminders.
 import { sql } from "./db.js";
 import { fillPlaceholders, type Fill } from "./contract.js";
 import { putFile, signedKey } from "./files.js";
@@ -19,12 +15,10 @@ const sam: Person = { name: "Sam Patel", email: "sam@patel.example.com", company
 const mia: Person = { name: "Mia Thompson", email: "mia@thompson.example.com", company: "" };
 
 const ago = (now: Date, hours: number) => new Date(now.getTime() - hours * 3_600_000);
-// Samples never remind anyone: their last reminder is set far in the future.
 const NEVER = new Date("2100-01-01T00:00:00Z");
 
 type Step = Readonly<{ at: Date; action: string; actor: string; ip?: string; ua?: string; detail?: string }>;
 
-// trail writes a contract's events with their hash chain, at the times given.
 const trail = (contractId: string, steps: readonly Step[]) =>
   steps.reduce(async (prevP, s) => {
     const prev = await prevP;
@@ -41,7 +35,6 @@ const fills = (o: Readonly<Record<string, string>>): Record<string, Fill> => Obj
 
 type Owner = Readonly<{ id: string; name: string; email: string }>;
 
-// contract writes one contract and its signers as they would be at this point in its life.
 const contract = async (
   o: Readonly<{ templateId: string; title: string; template: string; values: Readonly<Record<string, string>>; status: string; inOrder?: boolean; message?: string; owner: Owner; created: Date; sent?: Date; signed?: Date; expires?: Date }>,
   people: readonly SignerSeed[],
@@ -110,7 +103,6 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
     ),
   );
 
-  // 1. A mutual NDA, signed by both and finished.
   const ndaValues = { business_name: sarah.company, counterparty: james.company, purpose: "talking about a new brand and website for Mitchell Studio" };
   const nda = await contract(
     { templateId: ids.nda, title: "Mutual NDA: Bluebird Design", template: sampleByKey("nda")!.markdown, values: ndaValues, status: "signed", message: "Hi James, here's the NDA we talked about so we can share the brief. Thanks!", owner, created: ago(now, 76), sent: ago(now, 75), signed: ago(now, 50) },
@@ -137,7 +129,6 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
   await putFile(signedKey(nda), bytes);
   await store.setSigned(nda, signedKey(nda), sha256(bytes));
 
-  // 2. A contractor agreement, in order: the client has signed, the contractor has opened it.
   const work = await contract(
     {
       templateId: ids.contractor,
@@ -168,7 +159,6 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
     viewedStep(sam, ago(now, 3)),
   ]);
 
-  // 3. A draft offer letter, ready to check and send.
   const offer = await contract(
     {
       templateId: ids.offer,
@@ -190,8 +180,6 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
   log.info("added the sample contracts");
 };
 
-// seed adds the samples. If any step fails, the rows it made are removed again, by id, so a
-// retry starts clean.
 export const seed = async (ownerId = "sample") => {
   const made: string[] = [];
   const templates: string[] = [];
@@ -204,8 +192,6 @@ export const seed = async (ownerId = "sample") => {
   }
 };
 
-// seedOnce adds the samples the first time anyone opens a new install. Claiming the flag first
-// means two requests at once seed only once; a failure lets the next request try again.
 export const seedOnce = async () => {
   const [claimed] = await sql`update settings set seeded = true where id = 1 and not seeded returning id`;
   if (!claimed) return;

@@ -1,6 +1,3 @@
-// Runs before traffic switches to a new deploy (migrate in whisk.yaml). The platform takes a
-// snapshot first and restores it if this exits non-zero. Each file in migrations/ runs once, in
-// name order. A new install also gets the secrets that sign its signing links and webhooks.
 import { randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { sql } from "./db.js";

@@ -1,5 +1,3 @@
-// Verify a PDF: its SHA-256 is worked out here in the browser and looked up; the file is never
-// sent anywhere.
 import { $, el, icon } from "./lib.js";
 
 type Answer = { match: false } | { match: true; title: string; status: string; completed: string | null; signers: { name: string; signed: string | null }[]; business: string };

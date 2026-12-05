@@ -1,7 +1,3 @@
-// The API, JSON under /api/v1, shaped like eSignatures.com's v1 so code written for it works here
-// with a new base URL (/api answers too). Authenticate with an API key from Settings as a Bearer
-// token; HTTP Basic with the key as the username and ?token= also work, as on eSignatures.com.
-// Every error is {error: {code, message, fix}}.
 import type { Context, Hono } from "hono";
 import { parseContract, placeholderKeys, WHO_LABEL } from "./contract.js";
 import { contractJson, resend, saveContract, sendContract, withdraw } from "./flow.js";
@@ -45,7 +41,6 @@ const templateJson = (t: Template, full: boolean) => {
 const STATUSES: readonly ContractStatus[] = ["draft", "sent", "signed", "withdrawn", "expired"];
 
 export const apiRoutes = (app: Hono) => {
-  // Every /api request needs a key. Nothing under /api is cached.
   app.use("/api/*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     const k = await authed(c);
@@ -53,7 +48,6 @@ export const apiRoutes = (app: Hono) => {
     c.set("key" as never, k as never);
     await next();
   });
-  // Every endpoint answers under /api/v1 and, for code written for eSignatures.com, under /api.
   const at = (path: string) => [`/api/v1${path}`, `/api${path}`];
   const keyOf = (c: Context) => c.get("key" as never) as unknown as Key;
 
@@ -64,8 +58,6 @@ export const apiRoutes = (app: Hono) => {
   };
   const noContract = (c: Context) => jsonError(c, 404, "CONTRACT_NOT_FOUND", "No contract has that id.", "Use the id from POST /api/v1/contracts or GET /api/v1/contracts.");
   const noTemplate = (c: Context) => jsonError(c, 404, "TEMPLATE_NOT_FOUND", "No template has that id.", "List templates with GET /api/v1/templates.");
-
-  // ----- Templates -----
 
   app.on("GET", at("/templates"), async (c) => c.json({ data: (await store.templates()).map((t) => templateJson(t, false)) }));
 
@@ -95,8 +87,6 @@ export const apiRoutes = (app: Hono) => {
     await store.deleteTemplate(t.id);
     return c.json({ status: "queued" });
   });
-
-  // ----- Contracts -----
 
   app.on("GET", at("/contracts"), async (c) => {
     const status = c.req.query("status");
@@ -150,8 +140,6 @@ export const apiRoutes = (app: Hono) => {
     return c.json({ status: "queued" });
   });
 
-  // Sends the signing request again: a reminder email (when the signer gets email) and the
-  // contract-reminder-sent-to-signer webhook.
   app.on("POST", at("/contracts/:id/signers/:sid/send_contract"), async (c) => {
     const k = await findContract(c);
     if (!k) return noContract(c);

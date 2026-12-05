@@ -1,13 +1,3 @@
-// Demo mode, for the public live demo only (demo/whisk.yaml sets DEMO=1). Everything about it
-// is in this file, so a copy of the app can delete it without touching anything else.
-//
-// - Anonymous visitors see a landing card with a "Look around" button. It sets a `guest`
-//   cookie, and from then on the visitor is a guest member of the team (demoIdentity).
-// - Emails and webhooks are recorded and never sent (flow.ts asks demoOn). The guest is an admin,
-//   so they can try Settings and make API keys; everything resets each night.
-// - Every night at 3 am New York time, demo-reset empties the tables and puts the samples back.
-//
-// Without DEMO=1 the routes answer 404 and the cookie is ignored.
 import type { Hono } from "hono";
 import { html } from "hono/html";
 import { sql } from "./db.js";
@@ -21,8 +11,6 @@ const GUEST: Identity = { audience: "team", userId: "demo-guest", email: "guest@
 
 const hasGuestCookie = (cookie: string | undefined) => /(?:^|;\s*)guest=1(?:;|$)/.test(cookie ?? "");
 
-// demoIdentity: a real signed-in team member always wins; otherwise, in the demo, the guest
-// cookie makes the visitor the guest.
 export const demoIdentity = (id: Identity, cookie: string | undefined): Identity =>
   !demoOn() || id.audience === "team" || !hasGuestCookie(cookie) ? id : { ...GUEST, requestId: id.requestId };
 
@@ -46,11 +34,8 @@ export const demoRoutes = (app: Hono) => {
   });
 };
 
-// resetDemo empties every table the app writes and adds the samples again. It never picks rows
-// by name: it empties the tables whole.
 export const resetDemo = async () => {
   await sql`truncate deliveries, emails, events, signers, contracts, templates, api_keys restart identity cascade`;
-  // The samples are Mitchell Studio's, so the demo is too, whatever a visitor changed it to.
   await sql`update settings set business_name = 'Mitchell Studio', accent = '#e85d2a', reply_to = '', expiry_days = 30, reminder_days = 3, time_zone = default, webhook_url = '', seeded = true where id = 1`;
   await seed("demo-guest");
 };

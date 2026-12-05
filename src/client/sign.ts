@@ -1,6 +1,3 @@
-// The signing page: the agreement with the signer's fields in place, and one button at the
-// bottom. Tap to sign checks the fields, then asks for a drawn or typed signature; tapping Sign
-// signs.
 import { $, $$, data, el, errorText, sendJson, toast } from "./lib.js";
 
 const v = data<{ token: string; name: string }>("sign");
@@ -17,8 +14,6 @@ const missing = () => inputs().filter((i) => i.required && !valueOf(i));
 document.addEventListener("input", (e) => (e.target as Element).closest(".fld")?.classList.remove("missing"));
 document.addEventListener("change", (e) => (e.target as Element).closest(".fld")?.classList.remove("missing"));
 
-// ----- Sheets -----
-
 const sheet = (content: HTMLElement) => {
   const bg = el("div", { class: "sheet-bg", role: "dialog", "aria-modal": "true" }, content);
   const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -29,8 +24,6 @@ const sheet = (content: HTMLElement) => {
   return close;
 };
 
-// trim crops a canvas to its ink, with a little margin, and answers a PNG data URL at most 600
-// pixels wide.
 const trim = (c: HTMLCanvasElement) => {
   const { data: px, width, height } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
   let [x0, y0, x1, y1] = [width, height, -1, -1];
@@ -54,8 +47,6 @@ const trim = (c: HTMLCanvasElement) => {
 
 const INK = "#121633";
 
-// signatureSheet asks for a signature, drawn with a finger or mouse, or typed in a handwriting
-// font, and answers it as a PNG.
 const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<boolean>) => {
   let mode: "draw" | "type" = "draw";
   let strokes = 0;
@@ -92,7 +83,6 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
     strokes++;
     sign.disabled = false;
   });
-  // Smooth strokes, a little thinner when the pen moves fast.
   canvas.addEventListener("pointermove", (e) => {
     if (!last) return;
     (e.getCoalescedEvents?.() ?? [e]).forEach((ev) => {
@@ -170,8 +160,6 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
   });
 };
 
-// ----- Tap to sign -----
-
 const submit = async (png: string, how: "drawn" | "typed") => {
   const res = await sendJson(`/s/${v.token}/sign`, "POST", { values: values(), signature: png, signature_kind: how }).catch(() => undefined);
   if (res?.ok) {
@@ -193,8 +181,6 @@ $("#tap")!.addEventListener("click", () => {
   }
   signatureSheet(submit);
 });
-
-// ----- Declining -----
 
 $("#decline-open")?.addEventListener("click", () => {
   const reason = el("textarea", { maxlength: 500, placeholder: "Reason (optional)", "aria-label": "Reason" });

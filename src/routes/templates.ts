@@ -1,4 +1,3 @@
-// Templates: the agreements a business sends again and again, written in Markdown.
 import type { Context, Hono } from "hono";
 import { parseContract } from "../contract.js";
 import * as store from "../store.js";
@@ -6,7 +5,6 @@ import * as page from "../views/pages.js";
 import { flash, notFound, render, text, who } from "../web.js";
 import { canChange, isStaff } from "../whisk.js";
 
-// templateProblems lists what stops a template being saved.
 export const templateProblems = (title: string, markdown: string) => [
   ...(title ? [] : ["Give the template a title."]),
   ...(markdown.trim() ? [] : ["Write the agreement."]),

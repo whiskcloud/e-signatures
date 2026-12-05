@@ -1,5 +1,3 @@
-// The page shell: head, header and footer. `staff` pages get the menu; signing and public
-// pages get only the business's name.
 import { html, raw } from "hono/html";
 import type { HtmlEscapedString } from "hono/utils/html";
 import { isColor } from "../model.js";

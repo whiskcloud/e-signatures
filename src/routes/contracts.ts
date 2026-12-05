@@ -1,5 +1,3 @@
-// The sender's side: the list, a new contract from a template, drafts, and following a contract
-// once it is out.
 import type { Context, Hono } from "hono";
 import { demoOn, landing } from "../demo.js";
 import { getFile } from "../files.js";
@@ -19,7 +17,6 @@ const forbidden = (c: Context) => render(c, "Not allowed", page.message("You can
 type Form = Readonly<Record<string, string | File | (string | File)[]>>;
 const many = (v: Form[string] | undefined): readonly string[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]).map((x) => (typeof x === "string" ? x : ""));
 
-// valuesFrom reads the compose form: signer rows, blanks and the rest. Empty signer rows are skipped.
 const valuesFrom = (form: Form): page.ComposeValues => {
   const names = many(form.signer_name);
   const emails = many(form.signer_email);
@@ -66,8 +63,6 @@ export const contractRoutes = (app: Hono) => {
     return render(c, "Contracts", page.home(await store.settings(), { rows, tab, q, counts, templates: templates.length, flash: flash(c) }), { nav: "contracts" });
   });
 
-  // ----- New -----
-
   const composeFor = async (c: Context, t: Pick<Template, "id" | "title" | "markdown">, values: page.ComposeValues, o: { draftId?: string; errors?: readonly string[]; status?: 200 | 400 | 409 } = {}) =>
     render(c, o.draftId ? "Draft" : "New contract", page.compose(await store.settings(), { template: t, values, action: o.draftId ? `/c/${o.draftId}` : `/new?template=${t.id}`, draftId: o.draftId, errors: o.errors, flash: flash(c) }), {
       nav: "contracts",
@@ -85,7 +80,6 @@ export const contractRoutes = (app: Hono) => {
     return composeFor(c, t, { title: t.title, signers: [], inOrder: false, placeholders: { business_name: s.business_name }, message: "" });
   });
 
-  // Saving or sending. Sending checks everything first; a draft saves whatever is there.
   const submit = async (c: Context, t: Pick<Template, "id" | "title" | "markdown">, templateId: string | null, draftId?: string) => {
     const id = who(c);
     const form = (await c.req.parseBody({ all: true })) as Form;
@@ -103,8 +97,6 @@ export const contractRoutes = (app: Hono) => {
     if (!t) return notFound(c, "template");
     return submit(c, t, t.id);
   });
-
-  // ----- One contract -----
 
   app.get("/c/:id", async (c) => {
     const k = await contractFor(c);
@@ -155,7 +147,6 @@ export const contractRoutes = (app: Hono) => {
     return c.redirect(`/c/${k.id}?ok=reminded`, 303);
   });
 
-  // Copying a link is recorded, so the trail shows the link was shared by hand.
   app.post("/c/:id/link/:sid", async (c) => {
     const k = await contractFor(c);
     if (!k) return c.json({ error: { code: "NOT_FOUND", message: "No such contract.", fix: "Reload the page." } }, 404);
