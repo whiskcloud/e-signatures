@@ -1,7 +1,7 @@
-// Every decision the app makes, as pure functions over plain, read-only data: what a new
-// contract needs before it can go out, who signs next, whether a link still opens, when a
-// reminder is due, the audit trail's hashes and the webhook signature. No database, no clock,
-// no requests: the caller passes `now` in. test/model.test.ts covers each one.
+// Every decision the app makes, as functions over plain, read-only data: what a new contract needs
+// before it can go out, who signs next, whether a link still opens, when a reminder is due, the
+// audit trail's hashes and the webhook signature. No database, no clock, no requests: the caller
+// passes `now` in. test/model.test.ts covers each one.
 import { createHash, createHmac } from "node:crypto";
 import { missingPlaceholders, parseContract, signersNeeded, type Fill } from "./contract.js";
 

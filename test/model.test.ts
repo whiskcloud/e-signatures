@@ -1,4 +1,4 @@
-// Table tests for the pure decisions in model.ts.
+// Table tests for the decisions in model.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { contractFromPdfToken, pdfLink } from "../src/links.js";

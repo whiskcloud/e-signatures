@@ -4,8 +4,8 @@
 //   Start date `{"line_type": "date", "input_type": "only_second_signer", "signer_field_id": "start"}`
 //
 // The syntax is eSignatures.com's, so their templates work here unchanged. Everything in this
-// file is pure and runs in the browser too, so the editor's preview and the signing page show
-// exactly what the server stores and signs.
+// file is runs in the browser too, so the editor's preview and the signing page show exactly what
+// the server stores and signs.
 import { Marked, type Tokens } from "marked";
 
 export const LINE_TYPES = ["text-input", "text-area", "date", "select-input", "checkbox"] as const;
