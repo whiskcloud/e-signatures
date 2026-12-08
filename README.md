@@ -45,7 +45,7 @@ background jobs, backups and security already handled. This whole app is one fol
 
 Tell your coding agent:
 
-> Deploy https://github.com/Whisk-Hosting/e-signatures to my Whisk.
+> Deploy https://github.com/whiskcloud/e-signatures to my Whisk.
 
 Whisk builds it and gives you its address. Open it and sign in: the first visit adds three sample templates
 (a mutual NDA, a contractor agreement and an offer letter) and a few sample contracts. Set your
@@ -54,7 +54,7 @@ business name, color and reply-to address under **Settings**.
 Or do it yourself with the [Whisk CLI](https://whisk.run):
 
 ```
-git clone https://github.com/Whisk-Hosting/e-signatures sign && cd sign
+git clone https://github.com/whiskcloud/e-signatures sign && cd sign
 whisk init --name sign
 whisk deploy
 ```
@@ -63,7 +63,7 @@ whisk deploy
 
 Tell your coding agent what to change:
 
-> Build me an e-signature app on Whisk like https://github.com/Whisk-Hosting/e-signatures, but
+> Build me an e-signature app on Whisk like https://github.com/whiskcloud/e-signatures, but
 > for <what you need>: <the changes>.
 
 Common changes are small:
