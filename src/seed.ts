@@ -1,118 +1,49 @@
+//purity:shell
 import { sql } from "./db.js";
-import { fillPlaceholders, type Fill } from "./contract.js";
 import { putFile, signedKey } from "./files.js";
-import { eventHash, genesis, sha256 } from "./model.js";
+import { genesis, sha256 } from "./model.js";
 import { contractPdf } from "./pdf.js";
 import { SAMPLES, sampleByKey } from "./samples.js";
-import { signaturePng } from "./sigpng.js";
+import { ago, contractRow, emailedStep, james, mia, sam, sarah, signedStep, signerRows, trail, viewedStep, sampleOwner, type ContractSeed, type SignerSeed, type Step } from "./samplecontracts.js";
 import * as store from "./store.js";
 import { baseUrl, log } from "./whisk.js";
 
-type Person = Readonly<{ name: string; email: string; company: string; ip?: string; ua?: string }>;
-const sarah: Person = { name: "Sarah Mitchell", email: "sarah@mitchell.example.com", company: "Mitchell Studio", ip: "203.0.113.24", ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15" };
-const james: Person = { name: "James Carter", email: "james@bluebird.example.com", company: "Bluebird Design", ip: "198.51.100.7", ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1" };
-const sam: Person = { name: "Sam Patel", email: "sam@patel.example.com", company: "", ip: "192.0.2.55", ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36" };
-const mia: Person = { name: "Mia Thompson", email: "mia@thompson.example.com", company: "" };
-
-const ago = (now: Date, hours: number) => new Date(now.getTime() - hours * 3_600_000);
-const NEVER = new Date("2100-01-01T00:00:00Z");
-
-type Step = Readonly<{ at: Date; action: string; actor: string; ip?: string; ua?: string; detail?: string }>;
-
-const trail = (contractId: string, steps: readonly Step[]) =>
-  steps.reduce(async (prevP, s) => {
-    const prev = await prevP;
-    const facts = { contract_id: contractId, at: s.at, action: s.action, actor: s.actor, ip: s.ip ?? "", user_agent: s.ua ?? "", detail: s.detail ?? "" };
-    const hash = eventHash(prev, facts);
+const addTrail = async (contractId: string, steps: readonly Step[]) => {
+  for (const e of trail(contractId, genesis(contractId), steps))
     await sql`insert into events (contract_id, at, action, actor, ip, user_agent, detail, prev_hash, hash)
-      values (${contractId}, ${s.at}, ${s.action}, ${s.actor}, ${facts.ip}, ${facts.user_agent}, ${facts.detail}, ${prev}, ${hash})`;
-    return hash;
-  }, Promise.resolve(genesis(contractId)));
+      values (${contractId}, ${e.at}, ${e.action}, ${e.actor}, ${e.ip}, ${e.user_agent}, ${e.detail}, ${e.prev_hash}, ${e.hash})`;
+};
 
-type SignerSeed = Readonly<{ p: Person; status: string; sent?: Date; viewed?: Date; signed?: Date; values?: Readonly<Record<string, string>> }>;
-
-const fills = (o: Readonly<Record<string, string>>): Record<string, Fill> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { text: v }]));
-
-type Owner = Readonly<{ id: string; name: string; email: string }>;
-
-const contract = async (
-  o: Readonly<{ templateId: string; title: string; template: string; values: Readonly<Record<string, string>>; status: string; inOrder?: boolean; message?: string; owner: Owner; created: Date; sent?: Date; signed?: Date; expires?: Date }>,
-  people: readonly SignerSeed[],
-  track: (id: string) => void,
-) => {
-  const id = store.newContractId();
-  track(id);
-  const draft = o.status === "draft";
-  const markdown = draft ? o.template : fillPlaceholders(o.template, fills(o.values));
-  await sql`insert into contracts ${sql({
-    id,
-    template_id: o.templateId,
-    title: o.title,
-    markdown,
-    content_sha256: draft ? "" : sha256(markdown),
-    placeholders: sql.json(fills(o.values) as never),
-    status: o.status,
-    in_order: o.inOrder ?? false,
-    message: o.message ?? "",
-    owner_id: o.owner.id,
-    owner_name: o.owner.name,
-    owner_email: o.owner.email,
-    created_at: o.created,
-    sent_at: o.sent ?? null,
-    signed_at: o.signed ?? null,
-    expires_at: o.expires ?? null,
-  })}`;
-  await sql`insert into signers ${sql(
-    people.map((x, i) => ({
-      contract_id: id,
-      position: i + 1,
-      name: x.p.name,
-      email: x.p.email,
-      company_name: x.p.company,
-      status: x.status,
-      field_values: sql.json((x.values ?? {}) as never),
-      signature: x.signed ? signaturePng(x.p.name) : "",
-      signature_kind: x.signed ? "drawn" : "",
-      sent_at: x.sent ?? null,
-      viewed_at: x.viewed ?? null,
-      signed_at: x.signed ?? null,
-      reminded_at: draft ? null : NEVER,
-      ip: x.signed ? x.p.ip ?? "" : "",
-      user_agent: x.signed ? x.p.ua ?? "" : "",
-    })),
-  )}`;
+const contract = async (id: string, o: ContractSeed, people: readonly SignerSeed[]) => {
+  const row = contractRow(id, o);
+  await sql`insert into contracts ${sql({ ...row, placeholders: sql.json(row.placeholders as never) })}`;
+  await sql`insert into signers ${sql(signerRows(id, o, people).map((r) => ({ ...r, field_values: sql.json(r.field_values as never) })))}`;
   return id;
 };
 
-const signedStep = (p: Person, at: Date): Step => ({ at, action: "signed", actor: p.email, ip: p.ip, ua: p.ua, detail: "Drawn signature · tapped Sign to sign electronically" });
-const viewedStep = (p: Person, at: Date): Step => ({ at, action: "viewed", actor: p.email, ip: p.ip, ua: p.ua });
-const emailedStep = (to: Person, at: Date): Step => ({ at, action: "emailed", actor: "system", detail: `Signing request to ${to.email}` });
+type Ids = Readonly<{ templates: readonly string[]; nda: string; work: string; offer: string }>;
 
-const addSamples = async (ownerId: string, track: (id: string) => void, trackTemplate: (id: string) => void) => {
+const addSamples = async (ownerId: string, fresh: Ids) => {
   const s = await store.settings();
   const now = new Date();
-  const owner: Owner = { id: ownerId, name: sarah.name, email: ownerId === "sample" ? "" : sarah.email };
+  const owner = sampleOwner(ownerId);
 
   const ids = Object.fromEntries(
     await Promise.all(
-      SAMPLES.map(async (x) => {
-        const id = store.newTemplateId();
-        trackTemplate(id);
-        return [x.key, await store.saveTemplate(id, x.title, x.markdown, ownerId)] as const;
-      }),
+      SAMPLES.map(async (x, n) => [x.key, await store.saveTemplate(fresh.templates[n], x.title, x.markdown, ownerId)] as const),
     ),
   );
 
   const ndaValues = { business_name: sarah.company, counterparty: james.company, purpose: "talking about a new brand and website for Mitchell Studio" };
   const nda = await contract(
+    fresh.nda,
     { templateId: ids.nda, title: "Mutual NDA: Bluebird Design", template: sampleByKey("nda")!.markdown, values: ndaValues, status: "signed", message: "Hi James, here's the NDA we talked about so we can share the brief. Thanks!", owner, created: ago(now, 76), sent: ago(now, 75), signed: ago(now, 50) },
     [
       { p: sarah, status: "signed", sent: ago(now, 75), viewed: ago(now, 50.2), signed: ago(now, 50), values: { job_title: "Owner" } },
       { p: james, status: "signed", sent: ago(now, 75), viewed: ago(now, 53), signed: ago(now, 52), values: { job_title: "Founder" } },
     ],
-    track,
   );
-  await trail(nda, [
+  await addTrail(nda, [
     { at: ago(now, 76), action: "created", actor: sarah.email, ip: sarah.ip, ua: sarah.ua },
     { at: ago(now, 75), action: "sent", actor: sarah.email, ip: sarah.ip, ua: sarah.ua },
     emailedStep(sarah, ago(now, 75)),
@@ -130,6 +61,7 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
   await store.setSigned(nda, signedKey(nda), sha256(bytes));
 
   const work = await contract(
+    fresh.work,
     {
       templateId: ids.contractor,
       title: "Contractor agreement: Sam Patel",
@@ -147,9 +79,8 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
       { p: sarah, status: "signed", sent: ago(now, 26), viewed: ago(now, 25.6), signed: ago(now, 25.5) },
       { p: sam, status: "viewed", sent: ago(now, 25.5), viewed: ago(now, 3) },
     ],
-    track,
   );
-  await trail(work, [
+  await addTrail(work, [
     { at: ago(now, 27), action: "created", actor: sarah.email, ip: sarah.ip, ua: sarah.ua },
     { at: ago(now, 26), action: "sent", actor: sarah.email, ip: sarah.ip, ua: sarah.ua },
     emailedStep(sarah, ago(now, 26)),
@@ -160,6 +91,7 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
   ]);
 
   const offer = await contract(
+    fresh.offer,
     {
       templateId: ids.offer,
       title: "Offer letter: Mia Thompson",
@@ -174,20 +106,18 @@ const addSamples = async (ownerId: string, track: (id: string) => void, trackTem
       { p: sarah, status: "waiting" },
       { p: mia, status: "waiting" },
     ],
-    track,
   );
-  await trail(offer, [{ at: ago(now, 1), action: "created", actor: sarah.email }]);
+  await addTrail(offer, [{ at: ago(now, 1), action: "created", actor: sarah.email }]);
   log.info("added the sample contracts");
 };
 
 export const seed = async (ownerId = "sample") => {
-  const made: string[] = [];
-  const templates: string[] = [];
+  const fresh: Ids = { templates: SAMPLES.map(() => store.newTemplateId()), nda: store.newContractId(), work: store.newContractId(), offer: store.newContractId() };
   try {
-    await addSamples(ownerId, (id) => void made.push(id), (id) => void templates.push(id));
+    await addSamples(ownerId, fresh);
   } catch (err) {
-    if (made.length) await sql`delete from contracts where id = any(${made})`;
-    if (templates.length) await sql`delete from templates where id = any(${templates})`;
+    await sql`delete from contracts where id = any(${[fresh.nda, fresh.work, fresh.offer]})`;
+    await sql`delete from templates where id = any(${fresh.templates as string[]})`;
     throw err;
   }
 };

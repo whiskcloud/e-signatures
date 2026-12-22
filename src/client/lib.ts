@@ -1,25 +1,24 @@
-type Challenge = { algorithm: string; challenge: string; maxnumber?: number; salt: string; signature: string };
-
-const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+//purity:shell
+import { attributeValue, challengeIn, kindIconName, matches, propKind, solution, type Challenge } from "./words.js";
 
 const solve = async (c: Challenge) => {
   const enc = new TextEncoder();
   const max = c.maxnumber ?? 1_000_000;
-  for (let n = 0; n <= max; n++) {
-    if (hex(await crypto.subtle.digest("SHA-256", enc.encode(c.salt + n))) === c.challenge)
-      return btoa(JSON.stringify({ algorithm: c.algorithm, challenge: c.challenge, number: n, salt: c.salt, signature: c.signature }));
+  for (const n of Array(max + 1).keys()) {
+    const found = matches(await crypto.subtle.digest("SHA-256", enc.encode(c.salt + n)), c.challenge);
+    if (found) return btoa(solution(c, n));
   }
   throw new Error("Could not solve the challenge.");
 };
 
 export const send = async (url: string, init: RequestInit = {}): Promise<Response> => {
   const res = await fetch(url, { credentials: "same-origin", ...init });
-  if (res.status !== 403) return res;
+  const forbidden = res.status === 403;
+  if (!forbidden) return res;
   const body = await res.clone().json().catch(() => null);
-  const challenge = body?.error?.code === "CHALLENGE_REQUIRED" ? (body.error.details?.challenge as Challenge | undefined) : undefined;
+  const challenge = challengeIn(body);
   if (!challenge) return res;
-  const headers = new Headers(init.headers);
-  headers.set("X-Altcha", await solve(challenge));
+  const headers = new Headers([...new Headers(init.headers), ["X-Altcha", await solve(challenge)]]);
   return fetch(url, { credentials: "same-origin", ...init, headers });
 };
 
@@ -34,16 +33,23 @@ export const errorText = async (res: Response) => {
 export const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel);
 export const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => Array.from(root.querySelectorAll<T>(sel));
 
+const isAbsent = (v: unknown): v is null | undefined | false => v === undefined || v === null || v === false;
+
+const setStyle = (node: HTMLElement, style: Readonly<Record<string, string>>) => Object.entries(style).forEach(([property, value]) => node.style.setProperty(property, value));
+
+const setProp = (node: HTMLElement, key: string, value: unknown) =>
+  ({
+    style: () => setStyle(node, value as Record<string, string>),
+    listener: () => node.addEventListener(key.slice(2), value as EventListener),
+    attribute: () => node.setAttribute(key, attributeValue(value)),
+  })[propKind(key, value)]();
+
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: (Node | string | null | undefined | false)[]) => {
   const node = document.createElement(tag);
-  Object.entries(props).forEach(([k, v]) => {
-    if (v === undefined || v === null || v === false) return;
-    if (k === "class") node.className = String(v);
-    else if (k === "style" && typeof v === "object") Object.entries(v as Record<string, string>).forEach(([p, val]) => (p.startsWith("--") ? node.style.setProperty(p, val) : ((node.style as unknown as Record<string, string>)[p] = val)));
-    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v as EventListener);
-    else node.setAttribute(k, v === true ? "" : String(v));
-  });
-  children.forEach((c) => c !== null && c !== undefined && c !== false && node.append(c));
+  Object.entries(props)
+    .filter(([, v]) => !isAbsent(v))
+    .forEach(([k, v]) => setProp(node, k, v));
+  node.append(...children.filter((c): c is Node | string => !isAbsent(c)));
   return node;
 };
 
@@ -70,15 +76,11 @@ const PATHS = {
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
 } as const;
 export type IconName = keyof typeof PATHS;
-const drawn = new Map<IconName, Element>();
 export const icon = (name: IconName): Element => {
-  if (!drawn.has(name)) {
-    const xml = `<svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
-    drawn.set(name, new DOMParser().parseFromString(xml, "image/svg+xml").documentElement);
-  }
-  return drawn.get(name)!.cloneNode(true) as Element;
+  const xml = `<svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+  return new DOMParser().parseFromString(xml, "image/svg+xml").documentElement;
 };
-export const kindIcon = (k: string) => icon(k === "signature" ? "sign" : k in PATHS ? (k as IconName) : "text");
+export const kindIcon = (k: string) => icon(kindIconName<IconName>(k, PATHS));
 
 export const SIGNER_COLORS = ["#e85d2a", "#2f6fdf", "#1f9d6b", "#9b4fd8", "#d4a017", "#d6407a", "#14919b", "#6b7280"] as const;
 export const colorOf = (position: number) => SIGNER_COLORS[(Math.max(1, position) - 1) % SIGNER_COLORS.length];

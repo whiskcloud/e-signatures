@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { baseUrl } from "./whisk.js";
 
 const mac = (secret: string, recipientId: number) => createHmac("sha256", secret).update(`signer:${recipientId}`).digest("base64url").slice(0, 32);
 
@@ -14,14 +13,14 @@ export const recipientFromToken = (secret: string, token: string): number => {
   return want.length === got.length && timingSafeEqual(want, got) ? id : 0;
 };
 
-export const signingLink = (secret: string, recipientId: number) => `${baseUrl()}/s/${tokenFor(secret, recipientId)}`;
+export const signingLink = (base: string, secret: string, recipientId: number) => `${base}/s/${tokenFor(secret, recipientId)}`;
 
 const PDF_DAYS = 3;
 const pdfMac = (secret: string, contractId: string, exp: number) => createHmac("sha256", secret).update(`pdf:${contractId}:${exp}`).digest("base64url").slice(0, 32);
 
-export const pdfLink = (secret: string, contractId: string, now: Date) => {
+export const pdfLink = (base: string, secret: string, contractId: string, now: Date) => {
   const exp = Math.floor(now.getTime() / 1000) + PDF_DAYS * 86_400;
-  return `${baseUrl()}/pdf/${contractId}.${exp}.${pdfMac(secret, contractId, exp)}`;
+  return `${base}/pdf/${contractId}.${exp}.${pdfMac(secret, contractId, exp)}`;
 };
 
 export const contractFromPdfToken = (secret: string, token: string, now: Date): string => {

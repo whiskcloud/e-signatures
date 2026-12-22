@@ -162,7 +162,7 @@ describe("signatures, webhooks, keys and PDF links", () => {
     assert.equal(keyFrom(undefined, "sk_abc"), "sk_abc");
   });
   it("PDF links work until they expire", () => {
-    const token = pdfLink("s", "cabcdefghjkmn", now).split("/pdf/")[1];
+    const token = pdfLink("https://sign.example.com", "s", "cabcdefghjkmn", now).split("/pdf/")[1];
     assert.equal(contractFromPdfToken("s", token, now), "cabcdefghjkmn");
     assert.equal(contractFromPdfToken("other", token, now), "");
     assert.equal(contractFromPdfToken("s", token, new Date(now.getTime() + 4 * DAY)), "");

@@ -1,3 +1,4 @@
+//purity:shell
 import { contractHtml, escapeHtml, fieldPreview, fillPlaceholders, parseContract, type Fill } from "../contract.js";
 import { $, $$, data, el, icon, SIGNER_COLORS } from "./lib.js";
 
@@ -7,6 +8,8 @@ const show = (title: string, markdown: string) => {
   const html = `<article class="agreement"><h1>${escapeHtml(title)}</h1>${contractHtml(parseContract(markdown), fieldPreview)}</article>`;
   preview?.replaceChildren(...Array.from(new DOMParser().parseFromString(html, "text/html").body.childNodes));
 };
+
+const isIndent = (e: KeyboardEvent) => e.key === "Tab" && !e.shiftKey;
 
 const throttled = (fn: () => void) => {
   let queued = false;
@@ -29,7 +32,8 @@ if (templateForm) {
   });
   templateForm.addEventListener("input", draw);
   md.addEventListener("keydown", (e) => {
-    if (e.key !== "Tab" || e.shiftKey) return;
+    const indent = isIndent(e);
+    if (!indent) return;
     e.preventDefault();
     md.setRangeText("  ", md.selectionStart, md.selectionEnd, "end");
     draw();
@@ -50,7 +54,7 @@ if (composeForm) {
   const renumber = () =>
     $$<HTMLElement>(".srow", list).forEach((row, i) => {
       row.style.setProperty("--c", SIGNER_COLORS[i % SIGNER_COLORS.length]);
-      row.querySelector(".n")!.textContent = String(i + 1);
+      row.querySelector(".n")!.replaceChildren(String(i + 1));
     });
 
   const input = (type: string, name: string, max: number, label: string) => el("input", { type, name, maxlength: max, placeholder: label, "aria-label": label });
@@ -71,8 +75,8 @@ if (composeForm) {
     if (!b) return;
     const rows = $$(".srow", list);
     const row = b.closest(".srow")!;
-    if (rows.length > 1) row.remove();
-    else row.querySelectorAll("input").forEach((i) => (i.value = ""));
+    const spare = rows.length > 1;
+    spare ? row.remove() : row.querySelectorAll("input").forEach((i) => (i.value = ""));
     renumber();
   });
 }

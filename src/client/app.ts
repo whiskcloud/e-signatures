@@ -1,23 +1,29 @@
+//purity:shell
 import { $, $$, errorText, send, toast } from "./lib.js";
+
+const isPost = (method: string) => method.toLowerCase() === "post";
 
 document.addEventListener("submit", async (e) => {
   const form = e.target as HTMLFormElement;
-  if (form.method.toLowerCase() !== "post") return;
+  const posting = isPost(form.method);
+  if (!posting) return;
   e.preventDefault();
   const ask = form.dataset.confirm;
-  if (ask && !confirm(ask)) return;
+  const cancelled = !!ask && !confirm(ask);
+  if (cancelled) return;
   const button = ((e as SubmitEvent).submitter as HTMLButtonElement | null) ?? form.querySelector<HTMLButtonElement>("button[type=submit], button:not([type])");
   button?.classList.add("busy");
   try {
     const body = new URLSearchParams(new FormData(form, (e as SubmitEvent).submitter) as unknown as Record<string, string>);
     const res = await send(form.action, { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } });
     if (res.redirected) return void location.assign(res.url);
-    if (!res.ok && res.headers.get("content-type")?.includes("json")) {
+    const refused = !res.ok && res.headers.get("content-type")?.includes("json");
+    if (refused) {
       button?.classList.remove("busy");
       return toast(await errorText(res));
     }
     const page = new DOMParser().parseFromString(await res.text(), "text/html");
-    document.title = page.title;
+    document.head.querySelector("title")?.replaceChildren(page.title);
     document.body.replaceWith(document.adoptNode(page.body));
     scrollTo(0, 0);
   } catch {

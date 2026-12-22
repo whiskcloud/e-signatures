@@ -1,11 +1,13 @@
+//purity:shell
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { moduleWith } from "./interop.js";
 
 type Store = Readonly<{ put: (key: string, bytes: Uint8Array) => Promise<void>; get: (key: string) => Promise<Uint8Array> }>;
 
 const s3Store = async (): Promise<Store> => {
   const mod = await import("@aws-sdk/client-s3");
-  const { S3Client, PutObjectCommand, GetObjectCommand } = ("S3Client" in mod ? mod : (mod as unknown as { default: typeof mod }).default) as typeof mod;
+  const { S3Client, PutObjectCommand, GetObjectCommand } = moduleWith(mod, "S3Client");
   const client = new S3Client({
     endpoint: process.env.WHISK_STORAGE_ENDPOINT,
     region: process.env.WHISK_STORAGE_REGION ?? "us-east-1",

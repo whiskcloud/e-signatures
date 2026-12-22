@@ -1,3 +1,4 @@
+//purity:shell
 import { Inngest } from "inngest";
 import pino from "pino";
 
@@ -9,37 +10,18 @@ export const env = (name: string, fallback?: string): string => {
 
 export const log = pino({ level: process.env.LOG_LEVEL ?? "info", base: { app: process.env.WHISK_APP_NAME } });
 
-export type Identity = Readonly<{
-  audience: "anonymous" | "team" | "customer" | "service";
-  userId?: string;
-  email?: string;
-  name?: string;
-  groups: readonly string[];
-  roles: readonly string[];
-  requestId: string;
-}>;
-
-const list = (v: string | undefined) => (v ?? "").split(",").filter(Boolean);
-
-export const identity = (h: (name: string) => string | undefined): Identity => ({
-  audience: (h("x-whisk-audience") as Identity["audience"]) ?? "anonymous",
-  userId: h("x-whisk-user-id"),
-  email: h("x-whisk-email"),
-  name: h("x-whisk-name"),
-  groups: list(h("x-whisk-groups")),
-  roles: list(h("x-whisk-roles")),
-  requestId: h("x-whisk-request-id") ?? "",
-});
-
-export const hasRole = (id: Identity, ...roles: string[]) => roles.some((r) => id.roles.includes(r));
-
-export const isStaff = (id: Identity) => id.audience === "team" && !!id.userId;
-export const isAdmin = (id: Identity) => isStaff(id) && hasRole(id, "owner", "admin");
-export const canChange = (id: Identity, ownerId: string) => isStaff(id) && (ownerId === id.userId || isAdmin(id));
-
 const appApi = (path: string) => env("WHISK_QUEUE_URL").replace(/\/events$/, "") + path;
 
 export type ApiError = { code: string; message: string; fix?: string };
+
+class WhiskApiError extends Error {
+  constructor(
+    message: string,
+    readonly api?: ApiError,
+  ) {
+    super(message);
+  }
+}
 
 export const whiskApi = async <T>(path: string, body?: unknown): Promise<T> => {
   const res = await fetch(appApi(path), {
@@ -49,7 +31,7 @@ export const whiskApi = async <T>(path: string, body?: unknown): Promise<T> => {
     signal: AbortSignal.timeout(15_000),
   });
   const json = (await res.json().catch(() => ({}))) as { error?: ApiError };
-  if (!res.ok) throw Object.assign(new Error(json.error?.message ?? `Whisk API ${res.status}`), { api: json.error });
+  if (!res.ok) throw new WhiskApiError(json.error?.message ?? `Whisk API ${res.status}`, json.error);
   return json as T;
 };
 
@@ -76,7 +58,8 @@ export const enqueue = async (name: string, data: unknown, dedupeKey?: string): 
 
 export const dispatch = async (name: string, data: Record<string, unknown>, dedupe: string, run: () => Promise<unknown>) => {
   const inline = () => void run().catch((err) => log.warn({ err: String(err), name }, "background work failed"));
-  if (!queueAvailable()) return inline();
+  const queued = queueAvailable();
+  if (!queued) return inline();
   try {
     await enqueue(name, data, dedupe);
   } catch (err) {

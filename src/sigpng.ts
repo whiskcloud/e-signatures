@@ -1,19 +1,27 @@
 import { crc32, deflateSync } from "node:zlib";
 
 type Pt = readonly [number, number];
+type Shape = readonly (readonly [u: number, v: number, jittered?: true])[];
 
-const rng = (seed: string) => {
-  let h = [...seed].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0, 2166136261);
-  return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0), (h >>> 8) / 16777216);
+const step = (h: number) => Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+const rolls = (seed: string, count: number): readonly number[] => {
+  const start = [...seed].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0, 2166136261);
+  return Array.from({ length: count }).reduce<readonly number[]>((states) => [...states, step(states.at(-1) ?? start)], []).map((h) => (h >>> 8) / 16777216);
 };
 
-const letter = (ch: string, i: number, r: () => number): readonly Pt[] => {
-  const j = () => (r() - 0.5) * 0.12;
-  if (i === 0) return [[0, 0.1], [0.15, 0.95 + j()], [0.45, 1 + j()], [0.3, 0.2], [0.05, 0.35], [0.7, 0.3 + j()], [1, 0.05]];
-  if (/[bdfhklt]/i.test(ch)) return [[0, 0.05], [0.35, 0.95 + j()], [0.55, 0.9], [0.4, 0.1], [0.75, 0.25 + j()], [1, 0.02]];
-  if (/[gjpqy]/i.test(ch)) return [[0, 0.3 + j()], [0.45, 0.35], [0.5, -0.5 + j()], [0.25, -0.4], [0.6, 0.05], [1, 0.08]];
-  if (/[aceo]/i.test(ch)) return [[0, 0.1], [0.55, 0.38 + j()], [0.25, 0.4], [0.2, 0.08], [0.6, 0.12], [1, 0.05]];
-  return [[0, 0.05], [0.25, 0.36 + j()], [0.45, 0.06], [0.7, 0.34 + j()], [1, 0.04]];
+const shapeOf = (ch: string, first: boolean): Shape => {
+  if (first) return [[0, 0.1], [0.15, 0.95, true], [0.45, 1, true], [0.3, 0.2], [0.05, 0.35], [0.7, 0.3, true], [1, 0.05]];
+  if (/[bdfhklt]/i.test(ch)) return [[0, 0.05], [0.35, 0.95, true], [0.55, 0.9], [0.4, 0.1], [0.75, 0.25, true], [1, 0.02]];
+  if (/[gjpqy]/i.test(ch)) return [[0, 0.3, true], [0.45, 0.35], [0.5, -0.5, true], [0.25, -0.4], [0.6, 0.05], [1, 0.08]];
+  if (/[aceo]/i.test(ch)) return [[0, 0.1], [0.55, 0.38, true], [0.25, 0.4], [0.2, 0.08], [0.6, 0.12], [1, 0.05]];
+  return [[0, 0.05], [0.25, 0.36, true], [0.45, 0.06], [0.7, 0.34, true], [1, 0.04]];
+};
+
+const jitters = (shape: Shape) => shape.filter(([, , jittered]) => jittered).length;
+
+const letter = (shape: Shape, own: readonly number[]): readonly Pt[] => {
+  const jittered = shape.flatMap(([, , j], i) => (j ? [i] : []));
+  return shape.map(([u, v, j], i): Pt => (j ? [u, v + (own[jittered.indexOf(i)] - 0.5) * 0.12] : [u, v]));
 };
 
 const smooth = (pts: readonly Pt[], steps = 8): readonly Pt[] =>
@@ -32,29 +40,31 @@ const smooth = (pts: readonly Pt[], steps = 8): readonly Pt[] =>
         });
       });
 
+type Pen = Readonly<{ x: number; used: number; pts: readonly Pt[] }>;
+
 const penPath = (name: string, w: number, h: number): readonly (readonly Pt[])[] => {
-  const r = rng(name);
   const words = name.trim().split(/\s+/).slice(0, 3);
   const units = words.reduce((n, wd) => n + Math.min(wd.length, 9) * 0.62 + 0.6, 0);
   const cell = Math.min(h * 0.42, (w - 30) / Math.max(units, 3));
   const base = h * 0.66;
   const size = h * 0.5;
-  let x = 14;
   const toPx = ([u, v]: Pt, x0: number, cw: number): Pt => [x0 + u * cw + v * size * 0.28, base - v * size];
-  const strokes = words.map((word, wi) => {
-    const letters = [...word.slice(0, 9)];
-    const pts = letters.flatMap((ch, i) => {
-      const cw = cell * (i === 0 ? 1.1 : 0.62) * (0.9 + r() * 0.2);
-      const out = letter(ch, i === 0 && wi === 0 ? 0 : i === 0 ? 0 : 1 + i, r).map((p) => toPx(p, x, cw));
-      x += cw;
-      return i === 0 ? out : out.slice(1);
-    });
-    x += cell * 0.6;
-    return smooth(pts);
-  });
-  const end = x - cell * 0.6;
-  const flourish = smooth([[end - cell * 0.2, base + 4], [end + 6, base + size * 0.18], [w * 0.45, base + size * 0.3], [18, base + size * 0.22 + r() * 4]], 12);
-  return [...strokes, flourish];
+  const roll = rolls(name, 8 * 9 * words.length + 1);
+
+  const write = (word: string, from: Readonly<{ x: number; used: number }>): Pen => {
+    const pen = [...word.slice(0, 9)].reduce<Pen>((p, ch, i) => {
+      const shape = shapeOf(ch, i === 0);
+      const cw = cell * (i === 0 ? 1.1 : 0.62) * (0.9 + roll[p.used] * 0.2);
+      const out = letter(shape, roll.slice(p.used + 1)).map((pt) => toPx(pt, p.x, cw));
+      return { x: p.x + cw, used: p.used + 1 + jitters(shape), pts: [...p.pts, ...(i === 0 ? out : out.slice(1))] };
+    }, { ...from, pts: [] });
+    return { x: pen.x + cell * 0.6, used: pen.used, pts: smooth(pen.pts) };
+  };
+  const written = words.reduce<readonly Pen[]>((done, word) => [...done, write(word, done.at(-1) ?? { x: 14, used: 0 })], []);
+  const last = written.at(-1) ?? { x: 14, used: 0 };
+  const end = last.x - cell * 0.6;
+  const flourish = smooth([[end - cell * 0.2, base + 4], [end + 6, base + size * 0.18], [w * 0.45, base + size * 0.3], [18, base + size * 0.22 + roll[last.used] * 4]], 12);
+  return [...written.map((p) => p.pts), flourish];
 };
 
 const distToSegment = ([px, py]: Pt, [ax, ay]: Pt, [bx, by]: Pt) => {
@@ -73,35 +83,39 @@ const chunk = (type: string, data: Uint8Array) => {
   return Buffer.concat([head, data, crc]);
 };
 
-export const signaturePng = (name: string, w = 480, h = 140): string => {
-  const strokes = penPath(name, w, h);
-  const width = 2.6;
-  const alpha = new Float32Array(w * h);
-  strokes.forEach((pts) =>
-    pts.slice(1).forEach((b, i) => {
+type Segment = Readonly<{ a: Pt; b: Pt; x0: number; x1: number; y0: number; y1: number }>;
+
+const segmentsOf = (strokes: readonly (readonly Pt[])[]): readonly Segment[] =>
+  strokes.flatMap((pts) =>
+    pts.slice(1).map((b, i) => {
       const a = pts[i];
       const [x0, x1] = [Math.floor(Math.min(a[0], b[0]) - 3), Math.ceil(Math.max(a[0], b[0]) + 3)];
       const [y0, y1] = [Math.floor(Math.min(a[1], b[1]) - 3), Math.ceil(Math.max(a[1], b[1]) + 3)];
-      for (let y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++)
-        for (let x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) {
-          const cover = Math.max(0, Math.min(1, width / 2 + 0.5 - distToSegment([x + 0.5, y + 0.5], a, b)));
-          if (cover > alpha[y * w + x]) alpha[y * w + x] = cover;
-        }
+      return { a, b, x0, x1, y0, y1 };
     }),
   );
-  const raw = Buffer.alloc((w * 4 + 1) * h);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const o = y * (w * 4 + 1) + 1 + x * 4;
-      raw[o] = 0x12;
-      raw[o + 1] = 0x16;
-      raw[o + 2] = 0x33;
-      raw[o + 3] = Math.round(alpha[y * w + x] * 255);
-    }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr.set([8, 6, 0, 0, 0], 8);
+
+const PEN_WIDTH = 2.6;
+
+const coverAt = (near: readonly Segment[], x: number, y: number) =>
+  near.reduce((most, s) => (x < s.x0 || x > s.x1 ? most : Math.max(most, Math.min(1, PEN_WIDTH / 2 + 0.5 - distToSegment([x + 0.5, y + 0.5], s.a, s.b)))), 0);
+
+const scanline = (segments: readonly Segment[], w: number, y: number) => {
+  const near = segments.filter((s) => y >= s.y0 && y <= s.y1);
+  const pixels = Array.from({ length: w }, (_, x) => [0x12, 0x16, 0x33, Math.round(Math.fround(coverAt(near, x, y)) * 255)]);
+  return Buffer.from([0, ...pixels.flat()]);
+};
+
+const u32 = (n: number) => {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32BE(n, 0);
+  return bytes;
+};
+
+export const signaturePng = (name: string, w = 480, h = 140): string => {
+  const segments = segmentsOf(penPath(name, w, h));
+  const raw = Buffer.concat(Array.from({ length: h }, (_, y) => scanline(segments, w, y)));
+  const ihdr = Buffer.concat([u32(w), u32(h), Buffer.from([8, 6, 0, 0, 0])]);
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())]);
   return `data:image/png;base64,${png.toString("base64")}`;
 };

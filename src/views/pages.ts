@@ -459,3 +459,10 @@ export const verifyPage = () => html`<section class="verify">
   </label>
   <div id="verdict" aria-live="polite"></div>
 </section>`;
+
+export const landing = () => html`<section class="landing">
+  <div class="sig-art">Signed.</div>
+  <h1>Send it, sign it, done.</h1>
+  <p class="lead">Write the agreement once, fill in the blanks and send it. People read it and tap to sign on their phone. Or send it from your own app through the API.</p>
+  <form method="post" action="/demo/start"><button class="btn primary big" type="submit">Look around ${icon.right}</button></form>
+</section>`;

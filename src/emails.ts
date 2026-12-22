@@ -6,9 +6,9 @@ export type Mail = Readonly<{ to: string; subject: string; html: string; text: s
 
 type Body = Readonly<{ to: string; subject: string; lines: readonly string[]; quote?: string; button?: Readonly<{ href: string; label: string }>; after?: readonly string[] }>;
 
-const compose = async (s: Settings, b: Body): Promise<Mail> => {
+const compose = (s: Settings, b: Body): Promise<Mail> => {
   const accent = isColor(s.accent) ? s.accent : "#e85d2a";
-  const page = await html`<!doctype html><html><body style="margin:0;background:#f6f4ef;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1b16">
+  const page = html`<!doctype html><html><body style="margin:0;background:#f6f4ef;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1b16">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border-radius:14px;border:1px solid #e7e2d6">
 <tr><td style="padding:28px 28px 8px;font-weight:700;font-size:15px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${raw(accent)};margin-right:8px"></span>${s.business_name}</td></tr>
@@ -19,7 +19,7 @@ ${b.button ? html`<p style="margin:22px 0"><a href="${b.button.href}" style="dis
 ${(b.after ?? []).map((l) => html`<p style="margin:0 0 10px;color:#6b665b;font-size:13px">${l}</p>`)}
 </td></tr></table></td></tr></table></body></html>`;
   const text = [...b.lines.flatMap((l) => [l, ""]), ...(b.quote ? [b.quote, ""] : []), ...(b.button ? [`${b.button.label}: ${b.button.href}`, ""] : []), ...(b.after ?? [])].join("\n").trim() + "\n";
-  return { to: b.to, subject: b.subject, html: page.toString(), text };
+  return Promise.resolve(page).then((rendered) => ({ to: b.to, subject: b.subject, html: rendered.toString(), text }));
 };
 
 const sender = (owner: string, s: Settings) => owner || s.business_name;

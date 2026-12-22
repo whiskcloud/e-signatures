@@ -1,3 +1,4 @@
+//purity:shell
 import { demoFunctions } from "./demo.js";
 import { daily, deliverWebhookNow, finishContract, sendEmailNow } from "./flow.js";
 import * as store from "./store.js";

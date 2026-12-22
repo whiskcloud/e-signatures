@@ -70,7 +70,7 @@ Common changes are small:
 
 - **Your own sample templates**: `src/samples.ts`.
 - **Another field type**: add it to `LINE_TYPES` in `src/contract.ts`, then how it is checked
-  (`answer`), shown on the page (`src/views/agreement.ts`) and in the PDF (`src/pdf.ts`).
+  (`answer`), shown on the page (`src/views/agreement.ts`) and in the PDF (`src/pdflayout.ts`).
 - **Different emails**: `src/emails.ts`.
 - **Colors and type**: the tokens at the top of `src/views/styles.ts`.
 
@@ -183,10 +183,13 @@ data; the effects are a thin layer around them.
 ```
 src/contract.ts    pure: the Markdown, placeholders, fields and answers; shared with the browser
 src/model.ts       pure: reading input, what stops a send, who signs next, reminders, hashes
+src/rules.ts       pure: what a contract's next step is, and the JSON it is told as
+src/rows.ts        pure: the rows the store writes, and which changes a row still allows
 src/store.ts       one small query per function; the audit trail is appended under a row lock
 src/flow.ts        what happens when a contract moves: rows first, then emails and webhooks
 src/api.ts         the API, shaped like eSignatures.com's
-src/pdf.ts         the signed PDF and its certificate
+src/pdflayout.ts   pure: where everything goes on the signed PDF and its certificate
+src/pdf.ts         draws that layout with pdf-lib
 src/links.ts       signing links and PDF links: an id and an HMAC, so there is no token table
 src/samples.ts     the sample templates
 src/demo.ts        the live demo: guest sign-in, nightly reset (off unless DEMO=1)
@@ -194,6 +197,7 @@ src/functions.ts   send-email, deliver-webhook, finish-contract and the daily re
 src/routes/        contracts, templates, signing, settings, verify
 src/views/         layout, pages, the agreement, styles, icons
 src/client/        the signing page, the live previews and verify
+src/*form.ts       pure: reading each staff form
 migrations/        plain SQL, run in order by src/migrate.ts before each release
 ```
 

@@ -26,16 +26,20 @@ const yes = (v: unknown) => v === true || v === "yes" || v === "true" || v === 1
 
 type Line = Readonly<{ text: string } | { field: FieldDef } | { error: string }>;
 
+const settingsFrom = (json: string): Record<string, unknown> | undefined => {
+  try {
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+};
+
 const readLine = (line: string, n: number): Line => {
   const m = CONFIG.exec(line);
   if (!m) return { text: line };
   const before = line.slice(0, m.index);
-  let cfg: Record<string, unknown>;
-  try {
-    cfg = JSON.parse(m[1]) as Record<string, unknown>;
-  } catch {
-    return { error: `Line ${n}: the settings in backticks aren't valid JSON.` };
-  }
+  const cfg = settingsFrom(m[1]);
+  if (!cfg) return { error: `Line ${n}: the settings in backticks aren't valid JSON.` };
   if (cfg.line_type === undefined) return { text: before };
   const type = LINE_TYPES.find((t) => t === cfg.line_type);
   if (!type) return { error: `Line ${n}: line_type must be one of ${LINE_TYPES.join(", ")}.` };
@@ -75,6 +79,12 @@ export const parseContract = (markdown: string): Parsed => {
     errors: [...lines.flatMap((l) => ("error" in l ? [l.error] : [])), ...dupes.map((id) => `Two fields share the id "${id}". Give each a signer_field_id of its own.`)],
   };
 };
+
+export const templateProblems = (title: string, markdown: string) => [
+  ...(title ? [] : ["Give the template a title."]),
+  ...(markdown.trim() ? [] : ["Write the agreement."]),
+  ...parseContract(markdown).errors,
+];
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
 

@@ -1,6 +1,8 @@
+//purity:shell
 import { createHash, randomBytes } from "node:crypto";
 import { sql, type Tx } from "./db.js";
-import { eventHash, genesis, idFrom, tabStatuses, type Contract, type ContractStatus, type Signer, type SignerInput, type Tab, type Template } from "./model.js";
+import { genesis, idFrom, tabStatuses, type Contract, type ContractStatus, type Signer, type SignerInput, type Tab, type Template } from "./model.js";
+import { chainedEvent, contractFields, createdDetail, eventFacts, isDraft, isLockedDraft, isSent, likePattern, maySign, signedDetail, signerRows } from "./rows.js";
 import type { Answers, Fill } from "./contract.js";
 
 export type Settings = Readonly<{
@@ -46,7 +48,7 @@ export type ContractRow = Contract & { signers: readonly Pick<Signer, "position"
 
 export const listContracts = (tab: Tab, q: string, limit = 200) => {
   const statuses = tabStatuses(tab) as ContractStatus[];
-  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const like = likePattern(q);
   return sql<ContractRow[]>`select ${contractCols},
       coalesce((select json_agg(json_build_object('position', s.position, 'name', s.name, 'email', s.email, 'status', s.status) order by s.position)
         from signers s where s.contract_id = c.id), '[]') as signers
@@ -68,10 +70,9 @@ export type Actor = Readonly<{ actor: string; ip?: string; userAgent?: string }>
 export const addEvent = async (tx: Tx, contractId: string, action: string, who: Actor, detail = "") => {
   await tx`select id from contracts where id = ${contractId} for update`;
   const [last] = await tx<{ hash: string }[]>`select hash from events where contract_id = ${contractId} order by id desc limit 1`;
-  const facts = { contract_id: contractId, at: new Date(), action, actor: who.actor, ip: who.ip ?? "", user_agent: (who.userAgent ?? "").slice(0, 300), detail };
-  const prev = last?.hash ?? genesis(contractId);
+  const e = chainedEvent(eventFacts(contractId, action, who, detail, new Date()), last?.hash ?? genesis(contractId));
   await tx`insert into events (contract_id, at, action, actor, ip, user_agent, detail, prev_hash, hash)
-    values (${contractId}, ${facts.at}, ${action}, ${facts.actor}, ${facts.ip}, ${facts.user_agent}, ${detail}, ${prev}, ${eventHash(prev, facts)})`;
+    values (${contractId}, ${e.at}, ${action}, ${e.actor}, ${e.ip}, ${e.user_agent}, ${detail}, ${e.prev_hash}, ${e.hash})`;
 };
 
 export type EventRow = Readonly<{ id: number; contract_id: string; at: Date; action: string; actor: string; ip: string; user_agent: string; detail: string; prev_hash: string; hash: string }>;
@@ -100,31 +101,21 @@ export type Draft = Readonly<{
 
 const writeSigners = async (tx: Tx, contractId: string, list: readonly SignerInput[]) => {
   await tx`delete from signers where contract_id = ${contractId}`;
-  if (list.length)
-    await tx`insert into signers ${tx(list.map((s, i) => ({ contract_id: contractId, position: i + 1, name: s.name, email: s.email, company_name: s.company_name, send_email: s.send_email, redirect_url: s.redirect_url })))}`;
+  if (list.length) await tx`insert into signers ${tx(signerRows(contractId, list))}`;
+};
+
+const createContract = async (tx: Tx, d: Draft, fields: Record<string, unknown>, who: Actor) => {
+  await tx`insert into contracts ${tx({ ...fields, id: d.id, template_id: d.templateId, content_sha256: "", source: d.source, owner_id: d.owner.id, owner_name: d.owner.name, owner_email: d.owner.email })}`;
+  await addEvent(tx, d.id, "created", who, createdDetail(d.source));
 };
 
 export const saveDraft = (d: Draft, who: Actor) =>
   sql.begin(async (tx) => {
     const [existing] = await tx<{ status: string }[]>`select status from contracts where id = ${d.id} for update`;
-    if (existing && existing.status !== "draft") return false;
-    const row = {
-      title: d.title,
-      markdown: d.markdown,
-      placeholders: sql.json(d.placeholders as never),
-      field_defaults: sql.json(d.fieldDefaults as never),
-      in_order: d.inOrder,
-      test: d.test,
-      metadata: d.metadata,
-      message: d.message,
-      request_subject: d.requestSubject,
-      webhook_url: d.webhookUrl,
-    };
-    if (existing) await tx`update contracts set ${tx(row)} where id = ${d.id}`;
-    else {
-      await tx`insert into contracts ${tx({ ...row, id: d.id, template_id: d.templateId, content_sha256: "", source: d.source, owner_id: d.owner.id, owner_name: d.owner.name, owner_email: d.owner.email })}`;
-      await addEvent(tx, d.id, "created", who, d.source === "api" ? "Through the API" : "");
-    }
+    const locked = isLockedDraft(existing);
+    if (locked) return false;
+    const row = { ...contractFields(d), placeholders: sql.json(d.placeholders as never), field_defaults: sql.json(d.fieldDefaults as never) };
+    existing ? await tx`update contracts set ${tx(row)} where id = ${d.id}` : await createContract(tx, d, row, who);
     await writeSigners(tx, d.id, d.signers);
     return true;
   });
@@ -132,7 +123,8 @@ export const saveDraft = (d: Draft, who: Actor) =>
 export const send = (contractId: string, markdown: string, contentSha: string, firstIds: readonly number[], expiresAt: Date | null, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${contractId} for update`;
-    if (c?.status !== "draft") return false;
+    const draft = isDraft(c);
+    if (!draft) return false;
     await tx`update contracts set status = 'sent', markdown = ${markdown}, content_sha256 = ${contentSha}, sent_at = now(), expires_at = ${expiresAt} where id = ${contractId}`;
     await tx`update signers set status = 'sent', sent_at = now() where contract_id = ${contractId} and id = any(${firstIds as number[]})`;
     await addEvent(tx, contractId, "sent", who, `Content SHA-256 ${contentSha}`);
@@ -158,12 +150,14 @@ export const sign = (s: Signer, values: Answers, signature: string, kind: "drawn
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${s.contract_id} for update`;
     const [me] = await tx<{ status: string }[]>`select status from signers where id = ${s.id}`;
-    if (c?.status !== "sent" || me?.status === "signed" || me?.status === "declined") return undefined;
+    const open = maySign(c, me);
+    if (!open) return undefined;
     await tx`update signers set status = 'signed', signed_at = now(), viewed_at = coalesce(viewed_at, now()), field_values = ${sql.json(values as never)},
       signature = ${signature}, signature_kind = ${kind}, ip = ${who.ip ?? ""}, user_agent = ${(who.userAgent ?? "").slice(0, 300)} where id = ${s.id}`;
-    await addEvent(tx, s.contract_id, "signed", who, `${kind === "typed" ? "Typed" : "Drawn"} signature · tapped Sign to sign electronically`);
+    await addEvent(tx, s.contract_id, "signed", who, signedDetail(kind));
     const all = await tx<Signer[]>`select ${signerCols} from signers where contract_id = ${s.contract_id} order by position`;
-    if (allSigned(all)) {
+    const complete = allSigned(all);
+    if (complete) {
       await tx`update contracts set status = 'signed', signed_at = now() where id = ${s.contract_id}`;
       await addEvent(tx, s.contract_id, "completed", { actor: "system" });
     }
@@ -176,7 +170,8 @@ export const markTurn = (ids: readonly number[]) =>
 export const decline = (s: Signer, reason: string, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${s.contract_id} for update`;
-    if (c?.status !== "sent") return false;
+    const open = isSent(c);
+    if (!open) return false;
     await tx`update signers set status = 'declined', decline_reason = ${reason}, ip = ${who.ip ?? ""}, user_agent = ${(who.userAgent ?? "").slice(0, 300)} where id = ${s.id}`;
     await tx`update contracts set status = 'withdrawn', closed_reason = 'declined' where id = ${s.contract_id}`;
     await addEvent(tx, s.contract_id, "declined", who, reason);
@@ -186,7 +181,8 @@ export const decline = (s: Signer, reason: string, who: Actor) =>
 export const close = (contractId: string, status: "withdrawn" | "expired", reason: string, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${contractId} for update`;
-    if (c?.status !== "sent") return false;
+    const open = isSent(c);
+    if (!open) return false;
     await tx`update contracts set status = ${status}, closed_reason = ${reason} where id = ${contractId}`;
     await addEvent(tx, contractId, status, who, reason);
     return true;

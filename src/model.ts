@@ -119,7 +119,7 @@ export const readContractInput = (raw: Readonly<Record<string, unknown>>, fallba
   const emails = (raw.emails ?? {}) as Record<string, unknown>;
   return {
     title: clean(raw.title, 200) || fallbackTitle,
-    signers: (ordered ? [...signers].sort((a, b) => (a.order || 999) - (b.order || 999)) : signers).map(({ order: _, ...s }) => s),
+    signers: (ordered ? signers.toSorted((a, b) => (a.order || 999) - (b.order || 999)) : signers).map(({ order: _, ...s }) => s),
     in_order: ordered || yes(raw.in_order),
     placeholders: fillsFrom(raw.placeholder_fields ?? raw.placeholders),
     field_defaults: defaultsFrom(raw.signer_fields),
@@ -152,7 +152,7 @@ export const contractProblems = (markdown: string, c: ContractInput): readonly s
 };
 
 export const whoseTurn = (inOrder: boolean, signers: readonly Signer[]): readonly Signer[] => {
-  const pending = [...signers].sort((a, b) => a.position - b.position).filter((s) => s.status !== "signed");
+  const pending = signers.toSorted((a, b) => a.position - b.position).filter((s) => s.status !== "signed");
   if (pending.some((s) => s.status === "declined")) return [];
   return inOrder ? pending.slice(0, 1) : pending;
 };

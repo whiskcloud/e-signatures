@@ -1,22 +1,24 @@
+//purity:shell
 import type { Hono } from "hono";
 import { getFile } from "../files.js";
 import { contractFromPdfToken } from "../links.js";
-import { formatWhen } from "../model.js";
+import { isSha256, verifyAnswer } from "../verifyanswer.js";
 import * as store from "../store.js";
 import { verifyPage } from "../views/pages.js";
-import { jsonError, notFound, pdfResponse, render } from "../web.js";
+import { jsonError, pdfResponse } from "../http.js";
+import { notFound, render } from "../web.js";
 
 export const verifyRoutes = (app: Hono) => {
   app.get("/verify", (c) => render(c, "Verify a signed PDF", verifyPage(), { kind: "public", scripts: ["verify"] }));
 
   app.get("/verify/:sha", async (c) => {
     const sha = (c.req.param("sha") ?? "").toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(sha)) return jsonError(c, 400, "BAD_HASH", "That isn't a SHA-256 hash.", "Send 64 hexadecimal characters.");
+    const hash = isSha256(sha);
+    if (!hash) return jsonError(c, 400, "BAD_HASH", "That isn't a SHA-256 hash.", "Send 64 hexadecimal characters.");
     const k = await store.contractBySha(sha);
     if (!k) return c.json({ match: false });
     const s = await store.settings();
-    const signers = (await store.signers(k.id)).map((r) => ({ name: r.name, signed: r.signed_at ? formatWhen(r.signed_at, s.time_zone) : null }));
-    return c.json({ match: true, title: k.title, status: k.status, completed: k.signed_at ? formatWhen(k.signed_at, s.time_zone) : null, signers, business: s.business_name });
+    return c.json(verifyAnswer(k, s, await store.signers(k.id)));
   });
 
   app.get("/pdf/:token", async (c) => {

@@ -1,11 +1,14 @@
+//purity:shell
+import { inkBounds, penWidth } from "./ink.js";
 import { $, $$, data, el, errorText, sendJson, toast } from "./lib.js";
+import { answerOf, fillIn, howSigned, isUnsigned, scrollBehavior } from "./words.js";
 
 const v = data<{ token: string; name: string }>("sign");
 
 type Input = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const inputs = () => $$<Input>("[data-field]");
 
-const valueOf = (i: Input) => (i instanceof HTMLInputElement && i.type === "checkbox" ? (i.checked ? "yes" : "") : i.value.trim());
+const valueOf = (i: Input) => answerOf(i.type, "checked" in i && i.checked, i.value);
 const values = () => Object.fromEntries(inputs().map((i) => [i.dataset.field!, valueOf(i)]));
 const labelOf = (i: Input) => i.closest(".fld")?.querySelector(".fld-label, span")?.firstChild?.textContent?.trim() ?? "this field";
 
@@ -14,11 +17,14 @@ const missing = () => inputs().filter((i) => i.required && !valueOf(i));
 document.addEventListener("input", (e) => (e.target as Element).closest(".fld")?.classList.remove("missing"));
 document.addEventListener("change", (e) => (e.target as Element).closest(".fld")?.classList.remove("missing"));
 
+const isEscape = (e: KeyboardEvent) => e.key === "Escape";
+const isOn = (e: Event, node: Node) => e.target === node;
+
 const sheet = (content: HTMLElement) => {
   const bg = el("div", { class: "sheet-bg", role: "dialog", "aria-modal": "true" }, content);
-  const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const esc = (e: KeyboardEvent) => isEscape(e) && close();
   const close = () => (bg.remove(), removeEventListener("keydown", esc));
-  bg.addEventListener("click", (e) => e.target === bg && close());
+  bg.addEventListener("click", (e) => isOn(e, bg) && close());
   addEventListener("keydown", esc);
   document.body.append(bg);
   return close;
@@ -26,20 +32,14 @@ const sheet = (content: HTMLElement) => {
 
 const trim = (c: HTMLCanvasElement) => {
   const { data: px, width, height } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-  let [x0, y0, x1, y1] = [width, height, -1, -1];
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++)
-      if (px[(y * width + x) * 4 + 3] > 8) {
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x);
-        y0 = Math.min(y0, y);
-        y1 = Math.max(y1, y);
-      }
-  if (x1 < 0) return "";
+  const ink = inkBounds(px, width, height);
+  if (!ink) return "";
+  const { x0, y0, x1, y1 } = ink;
   const m = 6;
   const out = el("canvas", { width: x1 - x0 + 2 * m, height: y1 - y0 + 2 * m });
   out.getContext("2d")!.drawImage(c, x0 - m, y0 - m, out.width, out.height, 0, 0, out.width, out.height);
-  if (out.width <= 600) return out.toDataURL("image/png");
+  const narrow = out.width <= 600;
+  if (narrow) return out.toDataURL("image/png");
   const small = el("canvas", { width: 600, height: Math.round((out.height * 600) / out.width) });
   small.getContext("2d")!.drawImage(out, 0, 0, small.width, small.height);
   return small.toDataURL("image/png");
@@ -47,10 +47,8 @@ const trim = (c: HTMLCanvasElement) => {
 
 const INK = "#121633";
 
+const isDraw = (mode: "draw" | "type") => mode === "draw";
 const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<boolean>) => {
-  let mode: "draw" | "type" = "draw";
-  let strokes = 0;
-
   const canvas = el("canvas");
   const clear = el("button", { class: "btn small ghost clear", type: "button" }, "Clear");
   const pad = el("div", { class: "pad" }, canvas, el("span", { class: "baseline" }), el("span", { class: "x" }, "×"), clear);
@@ -58,8 +56,8 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
   const sizeCanvas = () => {
     const r = pad.getBoundingClientRect();
     const dpr = Math.min(devicePixelRatio || 1, 3);
-    canvas.width = Math.round(r.width * dpr);
-    canvas.height = Math.round(r.height * dpr);
+    canvas.setAttribute("width", String(Math.round(r.width * dpr)));
+    canvas.setAttribute("height", String(Math.round(r.height * dpr)));
     const c = ctx();
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.lineCap = "round";
@@ -80,15 +78,14 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
     c.arc(p.x, p.y, 1.3, 0, Math.PI * 2);
     c.fillStyle = INK;
     c.fill();
-    strokes++;
-    sign.disabled = false;
+    canvas.toggleAttribute("data-inked", true);
+    sign.toggleAttribute("disabled", false);
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!last) return;
     (e.getCoalescedEvents?.() ?? [e]).forEach((ev) => {
       const p = at(ev);
-      const speed = Math.hypot(p.x - last!.x, p.y - last!.y) / Math.max(1, p.t - last!.t);
-      const w = Math.max(1.4, Math.min(3.2, last!.w * 0.7 + (3.4 - speed * 1.4) * 0.3));
+      const w = penWidth(last!, p);
       const c = ctx();
       c.lineWidth = w;
       c.beginPath();
@@ -102,15 +99,15 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
   ["pointerup", "pointercancel"].forEach((t) => canvas.addEventListener(t, () => (last = null)));
   clear.addEventListener("click", () => {
     ctx().clearRect(0, 0, canvas.width, canvas.height);
-    strokes = 0;
-    sign.disabled = true;
+    canvas.toggleAttribute("data-inked", false);
+    sign.toggleAttribute("disabled", true);
   });
 
   const typed = el("input", { type: "text", value: v.name, maxlength: 60, "aria-label": "Your name" });
   const look = el("div", { class: "typed" }, v.name);
   typed.addEventListener("input", () => {
-    look.textContent = typed.value;
-    sign.disabled = !typed.value.trim();
+    look.replaceChildren(typed.value);
+    sign.toggleAttribute("disabled", !typed.value.trim());
   });
   const typedPng = async () => {
     await document.fonts.load('600 96px "Caveat"');
@@ -125,20 +122,22 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
 
   const drawPanel = el("div", {}, pad);
   const typePanel = el("div", { hidden: true }, el("div", { class: "field" }, typed), look);
+  const drawing = () => !drawPanel.hidden;
+  const unsigned = () => isUnsigned(drawing(), canvas.hasAttribute("data-inked"), typed.value);
   const tab = (label: string, m: "draw" | "type") =>
     el(
       "button",
       {
         type: "button",
         role: "tab",
-        "aria-selected": String(mode === m),
+        "aria-selected": String(m === "draw"),
         onclick: (e: Event) => {
-          mode = m;
           tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b === e.currentTarget)));
-          drawPanel.hidden = m !== "draw";
-          typePanel.hidden = m !== "type";
-          sign.disabled = m === "draw" ? strokes === 0 : !typed.value.trim();
-          if (m === "draw") sizeCanvas();
+          drawPanel.toggleAttribute("hidden", !isDraw(m));
+          typePanel.toggleAttribute("hidden", isDraw(m));
+          sign.toggleAttribute("disabled", unsigned());
+          const shown = drawing();
+          if (shown) sizeCanvas();
         },
       },
       label,
@@ -150,13 +149,15 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
   );
   requestAnimationFrame(sizeCanvas);
   sign.addEventListener("click", async () => {
-    const png = mode === "draw" ? trim(canvas) : await typedPng();
+    const drawn = drawing();
+    const png = drawn ? trim(canvas) : await typedPng();
     if (!png) return toast("Draw your signature first.");
     sign.classList.add("busy");
-    sign.textContent = "Signing…";
-    if (await done(png, mode === "draw" ? "drawn" : "typed")) return close();
+    sign.replaceChildren("Signing…");
+    const signed = await done(png, howSigned(drawn));
+    if (signed) return close();
     sign.classList.remove("busy");
-    sign.textContent = "Sign";
+    sign.replaceChildren("Sign");
   });
 };
 
@@ -175,9 +176,9 @@ $("#tap")!.addEventListener("click", () => {
   if (left.length) {
     left.forEach((i) => i.closest(".fld")?.classList.add("missing"));
     const first = left[0];
-    first.closest(".fld")!.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    first.closest(".fld")!.scrollIntoView({ behavior: scrollBehavior(matchMedia("(prefers-reduced-motion: reduce)").matches), block: "center" });
     setTimeout(() => first.focus({ preventScroll: true }), 300);
-    return toast(left.length === 1 ? `Fill in ${labelOf(first)}` : `Fill in ${left.length} fields`);
+    return toast(fillIn(left.length, labelOf(first)));
   }
   signatureSheet(submit);
 });
