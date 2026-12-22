@@ -139,6 +139,4 @@ export const toldOfWithdrawal = (all: readonly Signer[]) => all.filter((r) => r.
 export type Tally = Readonly<{ expired: number; reminded: number }>;
 export const tally = (results: readonly Tally[]): Tally => results.reduce((a, b) => ({ expired: a.expired + b.expired, reminded: a.reminded + b.reminded }), { expired: 0, reminded: 0 });
 
-export const stateFor = (c: Contract, me: Signer, all: readonly Signer[], now: Date): LinkState => (isExpired(c, now) ? "expired" : linkState(c, me, all));
-
 export const canSignNow = (state: LinkState) => state === "sign";

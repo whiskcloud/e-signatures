@@ -108,16 +108,18 @@ describe("whose turn", () => {
 });
 
 describe("links and expiry", () => {
-  const c = { status: "sent" as const, in_order: true, closed_reason: "" };
+  const c = { status: "sent" as const, in_order: true, closed_reason: "", expires_at: null };
   const all = [person(1, "signed"), person(2, "sent")];
   it("shows each signer the right thing", () => {
-    assert.equal(linkState(c, all[0], all), "signed");
-    assert.equal(linkState(c, all[1], all), "sign");
-    assert.equal(linkState(c, person(3, "waiting"), [...all, person(3, "waiting")]), "wait");
-    assert.equal(linkState({ ...c, status: "signed" }, all[0], all), "done");
-    assert.equal(linkState({ ...c, status: "withdrawn" }, all[1], all), "withdrawn");
-    assert.equal(linkState({ ...c, status: "withdrawn", closed_reason: "declined" }, all[1], all), "declined");
-    assert.equal(linkState({ ...c, status: "expired" }, all[1], all), "expired");
+    assert.equal(linkState(c, all[0], all, now), "signed");
+    assert.equal(linkState(c, all[1], all, now), "sign");
+    assert.equal(linkState(c, person(3, "waiting"), [...all, person(3, "waiting")], now), "wait");
+    assert.equal(linkState({ ...c, status: "signed" }, all[0], all, now), "done");
+    assert.equal(linkState({ ...c, status: "withdrawn" }, all[1], all, now), "withdrawn");
+    assert.equal(linkState({ ...c, status: "withdrawn", closed_reason: "declined" }, all[1], all, now), "declined");
+    assert.equal(linkState({ ...c, status: "expired" }, all[1], all, now), "expired");
+    assert.equal(linkState({ ...c, expires_at: now }, all[1], all, now), "expired");
+    assert.equal(linkState({ ...c, expires_at: new Date(now.getTime() + 1) }, all[1], all, now), "sign");
   });
   it("expires by hours, then days, else never", () => {
     assert.equal(expiryFrom(now, 30, 2)?.getTime(), now.getTime() + 2 * 3_600_000);

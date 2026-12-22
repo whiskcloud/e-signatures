@@ -1,5 +1,6 @@
 //purity:shell
 import { $, $$, errorText, send, toast } from "./lib.js";
+import { isRefusal } from "./words.js";
 
 const isPost = (method: string) => method.toLowerCase() === "post";
 
@@ -9,15 +10,15 @@ document.addEventListener("submit", async (e) => {
   if (!posting) return;
   e.preventDefault();
   const ask = form.dataset.confirm;
-  const cancelled = !!ask && !confirm(ask);
-  if (cancelled) return;
+  const agreed = !ask || confirm(ask);
+  if (!agreed) return;
   const button = ((e as SubmitEvent).submitter as HTMLButtonElement | null) ?? form.querySelector<HTMLButtonElement>("button[type=submit], button:not([type])");
   button?.classList.add("busy");
   try {
     const body = new URLSearchParams(new FormData(form, (e as SubmitEvent).submitter) as unknown as Record<string, string>);
     const res = await send(form.action, { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } });
     if (res.redirected) return void location.assign(res.url);
-    const refused = !res.ok && res.headers.get("content-type")?.includes("json");
+    const refused = isRefusal(res.ok, res.headers.get("content-type"));
     if (refused) {
       button?.classList.remove("busy");
       return toast(await errorText(res));

@@ -31,3 +31,16 @@ export const completedLine = (completed: string | null) => `Signed by everyone${
 export const signerLine = (s: Readonly<{ name: string; signed: string | null }>) => `${s.name}${s.signed ? `, signed ${s.signed}` : ""}`;
 
 export const verdictLook = (good: boolean) => (good ? { box: "verdict", mark: "check" as const } : { box: "verdict no", mark: "x" as const });
+
+export const isAbsent = (v: unknown): v is null | undefined | false => v === undefined || v === null || v === false;
+
+export const SIGNER_COLORS = ["#e85d2a", "#2f6fdf", "#1f9d6b", "#9b4fd8", "#d4a017", "#d6407a", "#14919b", "#6b7280"] as const;
+export const colorOf = (position: number) => SIGNER_COLORS[(Math.max(1, position) - 1) % SIGNER_COLORS.length];
+
+export const rowLook = (index: number) => ({ color: SIGNER_COLORS[index % SIGNER_COLORS.length], number: String(index + 1) });
+
+export const isRefusal = (ok: boolean, contentType: string | null) => !ok && !!contentType?.includes("json");
+
+export const candidates = (c: Challenge) => Array((c.maxnumber ?? 1_000_000) + 1).keys();
+
+export const salted = (c: Challenge, number: number) => c.salt + number;

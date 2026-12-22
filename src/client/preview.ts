@@ -1,11 +1,13 @@
 //purity:shell
-import { contractHtml, escapeHtml, fieldPreview, fillPlaceholders, parseContract, type Fill } from "../contract.js";
-import { $, $$, data, el, icon, SIGNER_COLORS } from "./lib.js";
+import { parseContract } from "../contract.js";
+import { $, $$, data, el, icon } from "./lib.js";
+import { filled, previewHtml } from "./preview-html.js";
+import { rowLook } from "./words.js";
 
 const preview = $("#preview");
 
 const show = (title: string, markdown: string) => {
-  const html = `<article class="agreement"><h1>${escapeHtml(title)}</h1>${contractHtml(parseContract(markdown), fieldPreview)}</article>`;
+  const html = previewHtml(title, markdown);
   preview?.replaceChildren(...Array.from(new DOMParser().parseFromString(html, "text/html").body.childNodes));
 };
 
@@ -26,7 +28,7 @@ if (templateForm) {
   const md = $<HTMLTextAreaElement>("#markdown", templateForm)!;
   const problems = $("#problems")!;
   const draw = throttled(() => {
-    show(title.value.trim() || "Untitled", md.value);
+    show(title.value, md.value);
     const errors = parseContract(md.value).errors;
     problems.replaceChildren(...(errors.length ? [el("div", { class: "notice error", role: "alert" }, icon("x"), el("ul", {}, ...errors.map((e) => el("li", {}, e))))] : []));
   });
@@ -46,15 +48,16 @@ if (composeForm) {
   const title = $<HTMLInputElement>("#title", composeForm)!;
   const list = $("#signers", composeForm)!;
   const draw = throttled(() => {
-    const fills: Record<string, Fill> = Object.fromEntries($$<HTMLInputElement>("[data-ph]", composeForm).filter((i) => i.value.trim()).map((i) => [i.dataset.ph!, { text: i.value }]));
-    show(title.value.trim() || "Untitled", fillPlaceholders(markdown, fills));
+    const inputs = $$<HTMLInputElement>("[data-ph]", composeForm).map((i) => ({ key: i.dataset.ph!, value: i.value }));
+    show(title.value, filled(markdown, inputs));
   });
   composeForm.addEventListener("input", draw);
 
   const renumber = () =>
     $$<HTMLElement>(".srow", list).forEach((row, i) => {
-      row.style.setProperty("--c", SIGNER_COLORS[i % SIGNER_COLORS.length]);
-      row.querySelector(".n")!.replaceChildren(String(i + 1));
+      const look = rowLook(i);
+      row.style.setProperty("--c", look.color);
+      row.querySelector(".n")!.replaceChildren(look.number);
     });
 
   const input = (type: string, name: string, max: number, label: string) => el("input", { type, name, maxlength: max, placeholder: label, "aria-label": label });

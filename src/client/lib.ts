@@ -1,11 +1,10 @@
 //purity:shell
-import { attributeValue, challengeIn, kindIconName, matches, propKind, solution, type Challenge } from "./words.js";
+import { attributeValue, candidates, challengeIn, isAbsent, kindIconName, matches, propKind, salted, solution, type Challenge } from "./words.js";
 
 const solve = async (c: Challenge) => {
   const enc = new TextEncoder();
-  const max = c.maxnumber ?? 1_000_000;
-  for (const n of Array(max + 1).keys()) {
-    const found = matches(await crypto.subtle.digest("SHA-256", enc.encode(c.salt + n)), c.challenge);
+  for (const n of candidates(c)) {
+    const found = matches(await crypto.subtle.digest("SHA-256", enc.encode(salted(c, n))), c.challenge);
     if (found) return btoa(solution(c, n));
   }
   throw new Error("Could not solve the challenge.");
@@ -32,8 +31,6 @@ export const errorText = async (res: Response) => {
 
 export const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel);
 export const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => Array.from(root.querySelectorAll<T>(sel));
-
-const isAbsent = (v: unknown): v is null | undefined | false => v === undefined || v === null || v === false;
 
 const setStyle = (node: HTMLElement, style: Readonly<Record<string, string>>) => Object.entries(style).forEach(([property, value]) => node.style.setProperty(property, value));
 
@@ -81,6 +78,3 @@ export const icon = (name: IconName): Element => {
   return new DOMParser().parseFromString(xml, "image/svg+xml").documentElement;
 };
 export const kindIcon = (k: string) => icon(kindIconName<IconName>(k, PATHS));
-
-export const SIGNER_COLORS = ["#e85d2a", "#2f6fdf", "#1f9d6b", "#9b4fd8", "#d4a017", "#d6407a", "#14919b", "#6b7280"] as const;
-export const colorOf = (position: number) => SIGNER_COLORS[(Math.max(1, position) - 1) % SIGNER_COLORS.length];

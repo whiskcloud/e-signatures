@@ -165,10 +165,10 @@ export const expiryFrom = (sentAt: Date, days: number, hours: number | null): Da
 export const isExpired = (c: Pick<Contract, "status" | "expires_at">, now: Date) => c.status === "sent" && !!c.expires_at && c.expires_at.getTime() <= now.getTime();
 
 export type LinkState = "sign" | "wait" | "signed" | "done" | "declined" | "withdrawn" | "expired";
-export const linkState = (c: Pick<Contract, "status" | "in_order" | "closed_reason">, me: Signer, all: readonly Signer[]): LinkState => {
+export const linkState = (c: Pick<Contract, "status" | "in_order" | "closed_reason" | "expires_at">, me: Signer, all: readonly Signer[], now: Date): LinkState => {
   if (c.status === "signed") return "done";
   if (me.status === "declined" || c.closed_reason === "declined") return "declined";
-  if (c.status === "expired") return "expired";
+  if (c.status === "expired" || isExpired(c, now)) return "expired";
   if (c.status !== "sent") return "withdrawn";
   if (me.status === "signed") return "signed";
   return whoseTurn(c.in_order, all).some((s) => s.id === me.id) ? "sign" : "wait";

@@ -1,5 +1,5 @@
 //purity:shell
-import { inkBounds, penWidth } from "./ink.js";
+import { cropAround, inkBounds, padResize, penDown, pointIn, shrunk, strokeTo, type Pen } from "./ink.js";
 import { $, $$, data, el, errorText, sendJson, toast } from "./lib.js";
 import { answerOf, fillIn, howSigned, isUnsigned, scrollBehavior } from "./words.js";
 
@@ -34,13 +34,12 @@ const trim = (c: HTMLCanvasElement) => {
   const { data: px, width, height } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
   const ink = inkBounds(px, width, height);
   if (!ink) return "";
-  const { x0, y0, x1, y1 } = ink;
-  const m = 6;
-  const out = el("canvas", { width: x1 - x0 + 2 * m, height: y1 - y0 + 2 * m });
-  out.getContext("2d")!.drawImage(c, x0 - m, y0 - m, out.width, out.height, 0, 0, out.width, out.height);
-  const narrow = out.width <= 600;
-  if (narrow) return out.toDataURL("image/png");
-  const small = el("canvas", { width: 600, height: Math.round((out.height * 600) / out.width) });
+  const from = cropAround(ink);
+  const out = el("canvas", { width: from.width, height: from.height });
+  out.getContext("2d")!.drawImage(c, from.x, from.y, out.width, out.height, 0, 0, out.width, out.height);
+  const size = shrunk(out);
+  if (!size) return out.toDataURL("image/png");
+  const small = el("canvas", size);
   small.getContext("2d")!.drawImage(out, 0, 0, small.width, small.height);
   return small.toDataURL("image/png");
 };
@@ -54,25 +53,23 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
   const pad = el("div", { class: "pad" }, canvas, el("span", { class: "baseline" }), el("span", { class: "x" }, "×"), clear);
   const ctx = () => canvas.getContext("2d")!;
   const sizeCanvas = () => {
-    const r = pad.getBoundingClientRect();
-    const dpr = Math.min(devicePixelRatio || 1, 3);
-    canvas.setAttribute("width", String(Math.round(r.width * dpr)));
-    canvas.setAttribute("height", String(Math.round(r.height * dpr)));
+    const size = padResize(canvas, pad.getBoundingClientRect(), devicePixelRatio);
+    if (!size) return;
+    canvas.setAttribute("width", String(size.width));
+    canvas.setAttribute("height", String(size.height));
+    canvas.toggleAttribute("data-inked", false);
     const c = ctx();
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
     c.lineCap = "round";
     c.lineJoin = "round";
     c.strokeStyle = INK;
   };
-  let last: { x: number; y: number; t: number; w: number } | null = null;
-  const at = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp };
-  };
+  let last: Pen | null = null;
+  const at = (e: PointerEvent) => pointIn(canvas.getBoundingClientRect(), e);
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
     const p = at(e);
-    last = { ...p, w: 2.6 };
+    last = penDown(p);
     const c = ctx();
     c.beginPath();
     c.arc(p.x, p.y, 1.3, 0, Math.PI * 2);
@@ -85,15 +82,15 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
     if (!last) return;
     (e.getCoalescedEvents?.() ?? [e]).forEach((ev) => {
       const p = at(ev);
-      const w = penWidth(last!, p);
+      const stroke = strokeTo(last!, p);
       const c = ctx();
-      c.lineWidth = w;
+      c.lineWidth = stroke.width;
       c.beginPath();
       c.moveTo(last!.x, last!.y);
-      c.quadraticCurveTo(last!.x, last!.y, (last!.x + p.x) / 2, (last!.y + p.y) / 2);
+      c.quadraticCurveTo(last!.x, last!.y, stroke.mid.x, stroke.mid.y);
       c.lineTo(p.x, p.y);
       c.stroke();
-      last = { ...p, w };
+      last = stroke.next;
     });
   });
   ["pointerup", "pointercancel"].forEach((t) => canvas.addEventListener(t, () => (last = null)));
@@ -135,9 +132,9 @@ const signatureSheet = (done: (png: string, how: "drawn" | "typed") => Promise<b
           tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b === e.currentTarget)));
           drawPanel.toggleAttribute("hidden", !isDraw(m));
           typePanel.toggleAttribute("hidden", isDraw(m));
-          sign.toggleAttribute("disabled", unsigned());
           const shown = drawing();
           if (shown) sizeCanvas();
+          sign.toggleAttribute("disabled", unsigned());
         },
       },
       label,

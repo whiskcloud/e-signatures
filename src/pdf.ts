@@ -1,6 +1,7 @@
 //purity:shell
 import { readFile } from "node:fs/promises";
-import { agreementOps, certificateOps, footerOps, H, W, type Certificate, type Op, type Rgb, type Style } from "./pdflayout.js";
+import { H, W, type Certificate, type Op, type Rgb, type Style } from "./pdflayout.js";
+import { boxOptions, documentOps, textOptions } from "./pdfpaint.js";
 import { fontkit, pdfLib } from "./pdflib.js";
 
 type PdfLib = typeof import("pdf-lib");
@@ -22,10 +23,8 @@ const painter = (L: PdfLib, pdf: PDFDocument, fonts: Readonly<Record<Style, PDFF
   return (op: Op, page: () => PDFPage) => {
     const painters: Painters = {
       page: () => pdf.addPage([W, H]),
-      text: ({ text, x, y, size, font, color, opacity, rotate }) =>
-        page().drawText(text, { x, y, size, font: fonts[font], color: rgb(color), ...(rotate ? { opacity, rotate: L.degrees(rotate) } : {}) }),
-      box: ({ x, y, width, height, fill, border, borderWidth }) =>
-        page().drawRectangle({ x, y, width, height, ...(fill ? { color: rgb(fill) } : {}), ...(border ? { borderColor: rgb(border), borderWidth } : {}) }),
+      text: (o) => page().drawText(o.text, textOptions(o, fonts[o.font], rgb(o.color), L.degrees)),
+      box: (o) => page().drawRectangle(boxOptions(o, rgb)),
       circle: ({ x, y, size, color }) => page().drawCircle({ x, y, size, color: rgb(color) }),
       line: ({ start, end, thickness, color }) => page().drawLine({ start, end, thickness, color: rgb(color) }),
       image: async ({ png, x, y, width, height }) => page().drawImage(await pdf.embedPng(png), { x, y, width, height }),
@@ -42,10 +41,9 @@ export const contractPdf = async (c: Certificate): Promise<Uint8Array> => {
   const fonts = { regular: await pdf.embedFont(r, { subset: true }), bold: await pdf.embedFont(b, { subset: true }), italic: await pdf.embedFont(i, { subset: true }) };
   const paint = painter(L, pdf, fonts);
   const lastPage = () => pdf.getPage(pdf.getPageCount() - 1);
-  for (const op of agreementOps(c, fonts)) await paint(op, lastPage);
-  const agreementPages = pdf.getPageCount();
-  for (const op of certificateOps(c, fonts)) await paint(op, lastPage);
-  for (const [n, page] of pdf.getPages().entries()) for (const op of footerOps(n, agreementPages, pdf.getPageCount(), c.contract.id, fonts)) await paint(op, () => page);
+  const ops = documentOps(c, fonts);
+  for (const op of ops.body) await paint(op, lastPage);
+  for (const { op, page } of ops.footers) await paint(op, () => pdf.getPage(page));
   pdf.setTitle(c.contract.title);
   pdf.setProducer(`${c.settings.business_name} (runs on Whisk)`);
   pdf.setModificationDate(c.contract.signed_at ?? new Date());

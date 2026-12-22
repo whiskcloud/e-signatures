@@ -19,6 +19,12 @@ export const intIn = (v: unknown, lo: number, hi: number, fallback: number) => {
   return v !== undefined && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
 };
 
+export const rowId = (v: unknown) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0;
+};
+export const idParam = (c: Context, name = "id") => rowId(c.req.param(name));
+
 export const contractIdFrom = (raw: string | undefined, staff: boolean) => (staff && /^c[a-z0-9]{12}$/.test(raw ?? "") ? raw : undefined);
 
 export const jsonError = (c: Context, status: 400 | 401 | 403 | 404 | 409 | 422 | 429, code: string, message: string, fix: string, details?: unknown) =>

@@ -6,7 +6,8 @@ import { isSha256, verifyAnswer } from "../verifyanswer.js";
 import * as store from "../store.js";
 import { verifyPage } from "../views/pages.js";
 import { jsonError, pdfResponse } from "../http.js";
-import { notFound, render } from "../web.js";
+import { notFound } from "../flows/answer.js";
+import { render, reply, who } from "../web.js";
 
 export const verifyRoutes = (app: Hono) => {
   app.get("/verify", (c) => render(c, "Verify a signed PDF", verifyPage(), { kind: "public", scripts: ["verify"] }));
@@ -25,7 +26,7 @@ export const verifyRoutes = (app: Hono) => {
     const s = await store.settings();
     const id = contractFromPdfToken(s.secret, (c.req.param("token") ?? "").replace(/\.pdf$/, ""), new Date());
     const k = id ? await store.contractById(id) : undefined;
-    if (!k?.signed_key) return notFound(c, "signed PDF");
+    if (!k?.signed_key) return reply(c, notFound(who(c), "signed PDF"));
     return pdfResponse(c, await getFile(k.signed_key), `${k.title} (signed).pdf`, false);
   });
 };

@@ -1,6 +1,7 @@
 //purity:shell
 import { Inngest } from "inngest";
 import pino from "pino";
+import { apiFailure, apiRequest, appPath, hasQueue } from "./whisk-rules.js";
 
 export const env = (name: string, fallback?: string): string => {
   const v = process.env[name] ?? fallback;
@@ -10,7 +11,7 @@ export const env = (name: string, fallback?: string): string => {
 
 export const log = pino({ level: process.env.LOG_LEVEL ?? "info", base: { app: process.env.WHISK_APP_NAME } });
 
-const appApi = (path: string) => env("WHISK_QUEUE_URL").replace(/\/events$/, "") + path;
+const appApi = (path: string) => appPath(env("WHISK_QUEUE_URL"), path);
 
 export type ApiError = { code: string; message: string; fix?: string };
 
@@ -24,14 +25,10 @@ class WhiskApiError extends Error {
 }
 
 export const whiskApi = async <T>(path: string, body?: unknown): Promise<T> => {
-  const res = await fetch(appApi(path), {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${env("WHISK_SERVICE_TOKEN")}` },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await fetch(appApi(path), { ...apiRequest(env("WHISK_SERVICE_TOKEN"), body), signal: AbortSignal.timeout(15_000) });
   const json = (await res.json().catch(() => ({}))) as { error?: ApiError };
-  if (!res.ok) throw new WhiskApiError(json.error?.message ?? `Whisk API ${res.status}`, json.error);
+  const failure = apiFailure(res, json);
+  if (failure) throw new WhiskApiError(failure.message, failure.api);
   return json as T;
 };
 
@@ -44,7 +41,7 @@ export const inngest = new Inngest({
   logger: log,
 });
 
-export const queueAvailable = () => !!process.env.WHISK_QUEUE_URL && !!process.env.WHISK_SERVICE_TOKEN && !(process.env.WHISK_ENV ?? "").startsWith("preview:");
+export const queueAvailable = () => hasQueue(process.env);
 
 export const enqueue = async (name: string, data: unknown, dedupeKey?: string): Promise<void> => {
   const res = await fetch(env("WHISK_QUEUE_URL"), {

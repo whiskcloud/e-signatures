@@ -14,7 +14,8 @@ import { templateRoutes } from "./routes/templates.js";
 import { verifyRoutes } from "./routes/verify.js";
 import { css } from "./views/styles.js";
 import { assetFrom, errorPage, internalError, reference, wantsJson } from "./http.js";
-import { notFound, who } from "./web.js";
+import { notFound } from "./flows/answer.js";
+import { reply, who } from "./web.js";
 import { env, inngest, log } from "./whisk.js";
 
 const app = new Hono();
@@ -59,7 +60,7 @@ signRoutes(app);
 verifyRoutes(app);
 settingsRoutes(app);
 
-app.notFound((c) => notFound(c));
+app.notFound((c) => reply(c, notFound(who(c))));
 
 app.onError(async (err, c) => {
   log.error({ request_id: who(c).requestId, err: err.message, stack: err.stack }, "unhandled error");

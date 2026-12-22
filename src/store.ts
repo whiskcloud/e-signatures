@@ -170,7 +170,8 @@ export const markTurn = (ids: readonly number[]) =>
 export const decline = (s: Signer, reason: string, who: Actor) =>
   sql.begin(async (tx) => {
     const [c] = await tx<{ status: string }[]>`select status from contracts where id = ${s.contract_id} for update`;
-    const open = isSent(c);
+    const [me] = await tx<{ status: string }[]>`select status from signers where id = ${s.id}`;
+    const open = maySign(c, me);
     if (!open) return false;
     await tx`update signers set status = 'declined', decline_reason = ${reason}, ip = ${who.ip ?? ""}, user_agent = ${(who.userAgent ?? "").slice(0, 300)} where id = ${s.id}`;
     await tx`update contracts set status = 'withdrawn', closed_reason = 'declined' where id = ${s.contract_id}`;
